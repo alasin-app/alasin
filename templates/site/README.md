@@ -11,7 +11,7 @@ A [Hugo](https://gohugo.io/) site written with [Alasin](https://github.com/alasi
 | `layouts/` | Alasin's pieces on top of the theme: the gallery shortcode, the image render hook (`/img/…` → the media bucket's URL), and the cover from the `image` field. |
 | `hugo.toml` | Site settings. `[params.alasin]` must match `[media]` in Alasin's `alasin.toml`. |
 | `go.mod`, `go.sum` | The theme, [PaperMod](https://github.com/adityatelange/hugo-PaperMod), as a Hugo module. |
-| `package.json` | Hugo itself (`hugo-extended`), pinned so every build uses the same version. |
+| `package.json` | Hugo itself, installed by `hugo-bin` and pinned so every build uses the same version. |
 | `wrangler.jsonc`, `scripts/build.sh` | The Worker and its build. Cloudflare Workers Builds builds `main` for production and other branches as previews. |
 
 ## Working locally
@@ -26,4 +26,4 @@ npm run dev      # http://localhost:1313
 ## Updating
 
 - **Theme:** `npx hugo mod get -u github.com/adityatelange/hugo-PaperMod`, then commit `go.mod` and `go.sum`.
-- **Hugo:** change `hugo-extended` in `package.json`, run `npm install`, and commit `package-lock.json`.
+- **Hugo:** each `hugo-bin` version installs one Hugo version (`npx hugo version` shows it). Change `hugo-bin` in `package.json`, run `npm install`, and commit `package-lock.json`.

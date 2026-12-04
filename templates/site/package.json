@@ -6,14 +6,10 @@
     "dev": "hugo server",
     "build": "hugo --gc --minify"
   },
-  "devDependencies": {
-    "hugo-extended": "0.168.0"
-  },
   "allowScripts": {
-    "hugo-extended": true
+    "hugo-bin": true
   },
-  "overrides": {
-    "adm-zip": "0.6.1",
-    "tar": "^8.1.2"
+  "devDependencies": {
+    "hugo-bin": "0.169.0"
   }
 }
