@@ -13,6 +13,7 @@
     "hugo-extended": true
   },
   "overrides": {
-    "adm-zip": "0.6.1"
+    "adm-zip": "0.6.1",
+    "tar": "^8.1.2"
   }
 }
