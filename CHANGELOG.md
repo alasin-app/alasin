@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.3](https://github.com/alasin-app/alasin/compare/v1.12.2...v1.12.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **skeleton:** install Hugo through hugo-bin instead of hugo-extended ([#459](https://github.com/alasin-app/alasin/issues/459)) ([a1a2c74](https://github.com/alasin-app/alasin/commit/a1a2c741b9180b82750d05c6e1c90f85e0e851ef)), closes [#458](https://github.com/alasin-app/alasin/issues/458)
+
 ## [1.12.2](https://github.com/alasin-app/alasin/compare/v1.12.1...v1.12.2) (2026-12-04)
 
 
