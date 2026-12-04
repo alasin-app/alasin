@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.12.2](https://github.com/alasin-app/alasin/compare/v1.12.1...v1.12.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** clear the high and critical npm audit findings ([#445](https://github.com/alasin-app/alasin/issues/445)) ([091e2e7](https://github.com/alasin-app/alasin/commit/091e2e73c25d672d82d3cde7d1fe0696a98f7965)), closes [#444](https://github.com/alasin-app/alasin/issues/444)
+* **deps:** update hono to 4.13.23 for its security fixes ([#449](https://github.com/alasin-app/alasin/issues/449)) ([64240a5](https://github.com/alasin-app/alasin/commit/64240a51776b0bb18573aecb7dc99c30b75bfb37)), closes [#448](https://github.com/alasin-app/alasin/issues/448)
+* **site:** tar 8 in the site skeleton (Dependabot alerts) ([#451](https://github.com/alasin-app/alasin/issues/451)) ([59a9f07](https://github.com/alasin-app/alasin/commit/59a9f073d859bcac3271f520a9036290f8cbe066)), closes [#450](https://github.com/alasin-app/alasin/issues/450)
+
 ## [1.12.1](https://github.com/alasin-app/alasin/compare/v1.12.0...v1.12.1) (2026-11-26)
 
 

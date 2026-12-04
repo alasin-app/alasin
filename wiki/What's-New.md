@@ -1,5 +1,9 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.12.2 (4 December 2026)
+
+- **Newly created sites install a safer Hugo installer.** The site skeleton no longer pulls in a `tar` version with known security issues. Existing sites can add `"overrides": { "tar": "^8.1.2" }` to their `package.json`.
+
 ## 1.12.0 (1 November 2026)
 
 - **Page bundle images in the editor.** Drawings and pictures kept next to a post's text in its folder, or in another page's folder, now show in the editor (and as the cover), while staying exactly as they are.
