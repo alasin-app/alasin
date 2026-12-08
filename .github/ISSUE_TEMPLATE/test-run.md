@@ -71,7 +71,7 @@ Tick a check when it passes. For a failure, add a sub-issue (*Sub-issues* → *C
 
 Before starting, save a listing of the public media bucket (`npx wrangler r2 object list <media-bucket>` or the dashboard) to compare at the end.
 
-- [ ] **3.1 Publish**: Draft with a title, text and photos → *Publish* → confirm: "Published" with the file's path; the file is in the posts folder (not in `drafts/`), with no `draft` key and no `draftId`, in one commit as the user
+- [ ] **3.1 Publish**: Draft with a title, text and photos → *Publish* → confirm: "Published" with the file's path; the file is in the posts folder (not in `drafts/`), with no `draft` key and no `draftId`, in one commit as the user; with changes not saved yet (or a draft never saved), still one commit, "Publish …", with no "Save draft …" before it, and the changes in the published file
 - [ ] **3.2 Published photos**: The photos used in the text and the cover are in the media bucket under the date path, with their WebP sizes; the text and cover refer to them with the site's image prefix; the draft's folder in the drafts bucket is empty (also photos that weren't used)
 - [ ] **3.3 Unsaved changes**: Change the text, then *Publish* without saving: the change is saved first and is in the published file
 - [ ] **3.4 Address taken**: Publish a draft whose address (slug) is already used by a post: refused with a message, the draft stays; change the slug and publish again

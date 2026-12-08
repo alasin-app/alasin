@@ -128,8 +128,14 @@ drafts.put("/:type/:id", async (c) => {
 });
 
 const publishBody = z.strictObject({
-  /** Blob SHA of the saved draft being published: unsaved changes are never published. */
-  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  /** Blob SHA of the saved draft being published (it must be unchanged); null for a draft never saved, with `content`. */
+  sha: z.string().regex(/^[0-9a-f]{40}$/).nullable(),
+  /**
+   * The draft as the editor has it, when it has changes not saved yet: published
+   * instead of the saved draft, in the same commit, so the changes aren't first
+   * committed to the draft file. Without it, the saved draft is published.
+   */
+  content: z.string().max(MAX_DRAFT_BYTES).optional(),
   /** The post's day in the author's time zone (YYYY-MM-DD), for folders named by date. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** The edit lock this editor holds: publishing is refused while someone else holds it. */
@@ -142,16 +148,30 @@ const publishBody = z.strictObject({
  * 1. Copy the draft images the text uses (and their resized variants) to
  *    MEDIA, under names that are free there; nothing is ever overwritten.
  * 2. In one commit, add the published file at its content path (which must
- *    not exist yet) and remove the draft file (which must be unchanged).
+ *    not exist yet) and remove the draft file (which must be unchanged; a
+ *    draft never saved has none).
  * 3. Only after that commit, delete the draft's images from DRAFTS.
  *
  * If step 1 or 2 fails, the draft is untouched; a retry reuses the copies.
+ * The text published is the saved draft's, or the editor's when it sends its
+ * unsaved changes (`content`): then they are not committed to the draft first,
+ * and stay on the device if publishing fails.
  */
 drafts.post("/:type/:id/publish", async (c) => {
   const p = params(c);
   if (!p) return c.json({ error: "not_found", message: "No such draft." }, 404);
+  if (Number(c.req.header("Content-Length") ?? "0") > MAX_DRAFT_BYTES * 2) return c.json({ error: "too_large", message: "The draft is too large." }, 413);
   const parsed = publishBody.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
+  const given = parsed.data.content;
+  if (given === undefined && parsed.data.sha === null) return c.json({ error: "invalid", message: "Invalid request." }, 400);
+  if (given !== undefined) {
+    if (new TextEncoder().encode(given).length > MAX_DRAFT_BYTES) return c.json({ error: "too_large", message: "The draft is too large." }, 413);
+    // As when saving: front matter that names the draft's own ID.
+    if (!/^(---|\+\+\+)\r?\n/.test(given) || !given.includes(p.id)) {
+      return c.json({ error: "invalid", message: "The draft's front matter is missing its draft ID." }, 400);
+    }
+  }
   const locked = await lockedBy(c, `draft:${p.id}`, parsed.data.lockId);
   if (locked) return locked;
 
@@ -162,13 +182,19 @@ drafts.post("/:type/:id/publish", async (c) => {
   const repo = await repoFor(c);
   const source = draftPath(config, p.type, p.id);
   const file = await repo.getFile(source);
-  if (!file) {
-    return c.json({ error: "not_found", message: "This draft no longer exists. It may have been published or deleted already." }, 404);
+  const changedElsewhere = () =>
+    c.json({ error: "conflict", message: "This draft was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
+  if (parsed.data.sha === null) {
+    // Never saved: saved meanwhile from another device, it's changed elsewhere.
+    if (file) return changedElsewhere();
+  } else {
+    if (!file) {
+      return c.json({ error: "not_found", message: "This draft no longer exists. It may have been published or deleted already." }, 404);
+    }
+    if (file.sha !== parsed.data.sha) return changedElsewhere();
   }
-  if (file.sha !== parsed.data.sha) {
-    return c.json({ error: "conflict", message: "This draft was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
-  }
-  const info = draftInfo(file.content);
+  const text = given ?? file!.content;
+  const info = draftInfo(text);
   if (!info) return c.json({ error: "invalid", message: "The draft's front matter can't be read." }, 422);
   if (!info.title) return c.json({ error: "no_title", message: "Give the draft a title before publishing." }, 422);
   const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
@@ -186,7 +212,7 @@ drafts.post("/:type/:id/publish", async (c) => {
 
   let urls: Map<string, string>;
   try {
-    urls = await copyDraftImages(c.var.drafts, c.var.media, draftImageRefs(file.content), day, {
+    urls = await copyDraftImages(c.var.drafts, c.var.media, draftImageRefs(text), day, {
       pathPattern: config.media.path_pattern,
       contentPrefix: config.media.content_prefix,
       cacheControl: config.media.cache_control,
@@ -198,7 +224,7 @@ drafts.post("/:type/:id/publish", async (c) => {
     throw err;
   }
 
-  let content = publishedText(file.content, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
+  let content = publishedText(text, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
   // Its entry in the menu (`[site] page_menu`), under the page it goes under.
   if (p.type === "page" && config.site.page_menu) {
     const rel = target.slice(config.site.pages_dir.length + 1);
@@ -207,10 +233,7 @@ drafts.post("/:type/:id/publish", async (c) => {
   const kind = p.type === "post" ? "post" : "page";
   try {
     const result = await repo.commit(
-      [
-        { path: target, content, expectedSha: null },
-        { path: source, content: null, expectedSha: file.sha },
-      ],
+      [{ path: target, content, expectedSha: null }, ...(file ? [{ path: source, content: null, expectedSha: file.sha }] : [])],
       `Publish ${kind}: ${info.title.replace(/\s+/g, " ")}`,
     );
     // The draft's images now live in MEDIA (those it used) or are no longer needed.
