@@ -2,7 +2,7 @@
 // The Posts and Pages sections: everything in the site repository of one kind,
 // with as-you-type search, a state filter and category, author and tag
 // filters. Posts are grouped by year and month, newest or oldest first, pages
-// listed by title. Archived items show only under their filter, items in the
+// listed as a tree (a page's subpages under it, page-tree.ts), by title. Archived items show only under their filter, items in the
 // Bin not at all. What the list shows is kept in its address (list-params.ts),
 // so it can be shared.
 
@@ -20,6 +20,7 @@ import type { SiteSettings } from "../lib/site";
 import { type Holder, lockKey, useLocks } from "../lib/edit-lock";
 import { type LastUpdate, useLastUpdated } from "../lib/last-updated";
 import { useContent } from "../lib/use-content";
+import { pageTree } from "../lib/page-tree";
 import { PickerSheet } from "./PickerSheet";
 import { ActionSheet } from "./Sheet";
 
@@ -67,8 +68,11 @@ export function ContentRow(props: {
   editing?: Holder;
   /** For rows without a page of their own (archived): what tapping does. */
   onActivate?: () => void;
+  /** A page's level in the Pages tree: 0 at the top. */
+  depth?: number;
 }) {
   const { item } = props;
+  const indent = props.depth ? { class: "row-nested", style: `--depth: ${props.depth}` } : { class: "", style: undefined };
   const route = routeFor(item);
   const title = (value: string) => props.site.categories.find((c) => isCategory(value, c.slug))?.title ?? value;
   const date = Number.isNaN(item.time) ? "" : new Date(item.time).toLocaleDateString(getLanguage(), { day: "numeric", month: "short", year: "numeric" });
@@ -90,15 +94,17 @@ export function ContentRow(props: {
   return (
     <li>
       {route ? (
-        <a class="row row-link" href={hrefFor(route)} onClick={linkHandler(route)}>
+        <a class={`row row-link ${indent.class}`} style={indent.style} href={hrefFor(route)} onClick={linkHandler(route)}>
           {inner}
         </a>
       ) : props.onActivate ? (
-        <button type="button" class="row row-button-left" onClick={props.onActivate}>
+        <button type="button" class={`row row-button-left ${indent.class}`} style={indent.style} onClick={props.onActivate}>
           {inner}
         </button>
       ) : (
-        <div class="row">{inner}</div>
+        <div class={`row ${indent.class}`} style={indent.style}>
+          {inner}
+        </div>
       )}
     </li>
   );
@@ -225,9 +231,14 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
     }
     return out;
   }, [shown, searching]);
+  // Pages as a tree (by folder, as for Under); while searching, in order of relevance.
+  const pageRows = useMemo(
+    () => (props.kind === "page" && !searching && site ? pageTree(shown, site.folders.pages, site.folders.archive) : shown.map((item) => ({ item, depth: 0 }))),
+    [shown, searching, site, props.kind],
+  );
   const isOpen = (year: string) => openYears.has(year) || filtering;
   // Who last changed the rows on screen.
-  const visible = props.kind === "post" && !searching ? groups.filter((g) => isOpen(g.year)).flatMap((g) => g.months.flatMap((m) => m.items)) : shown.slice(0, 100);
+  const visible = props.kind === "post" && !searching ? groups.filter((g) => isOpen(g.year)).flatMap((g) => g.months.flatMap((m) => m.items)) : pageRows.slice(0, 100).map((r) => r.item);
   const updated = useLastUpdated(visible);
   const locks = useLocks();
 
@@ -369,11 +380,12 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
         })
       ) : (
         <ul class="grouped-list">
-          {shown.map((item) => (
+          {pageRows.map(({ item, depth }) => (
             <ContentRow
               item={item}
               site={site}
               query={query}
+              depth={depth}
               updated={updated.get(item.path)}
               editing={locks.get(lockKey(item))}
               onActivate={item.state === "archived" ? () => setRepublishing(item) : undefined}
