@@ -36,7 +36,7 @@ Setup can be run again on an existing deployment to change these answers: `npm r
 | `src/web/` | The app (Preact), served as the Worker's static assets |
 | `src/shared/` | The configuration schema and helpers used by both |
 | `scripts/` | `setup`, `deploy`, `create-site` and the other npm commands |
-| `templates/site/` | The skeleton Hugo site that `create-site` writes, on the PaperMod theme |
+| `templates/site/` | The skeleton Hugo site that `create-site` writes, on the Blowfish theme |
 | `templates/sample/` | The test environment's sample content: `repo/`, laid out as in the site repository, with `__NAME__` placeholders for the site title and the two authors, and its photos in `images/`, credited in `CREDITS.md` |
 | `wiki/` | This documentation (see [CONTRIBUTING.md](https://github.com/alasin-app/alasin/blob/main/CONTRIBUTING.md#documentation)) |
 | `test/` | Automated tests (see [Testing](Testing.md)) |

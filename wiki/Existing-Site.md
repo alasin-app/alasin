@@ -37,7 +37,7 @@ menus:
     weight: 40
 ```
 
-The entry is written when a page is published or saved, and renamed when a page or the page above it moves. Writers can leave a page out with *Show in menu*; the pages under it are left out with it. The rest of an entry (`name`, `weight`, `pre`) and the other menus stay as they are. The theme has to show nested menus (PaperMod, for one, doesn't). Before turning it on:
+The entry is written when a page is published or saved, and renamed when a page or the page above it moves. Writers can leave a page out with *Show in menu*; the pages under it are left out with it. The rest of an entry (`name`, `weight`, `pre`) and the other menus stay as they are. The theme has to show nested menus (Blowfish, the theme of sites made with `create-site`, does; PaperMod doesn't). Before turning it on:
 
 - Remove a `cascade` in `pages_dir/_index.md` that adds the pages to the same menu, and `[[menus.main]]` entries in the site configuration for pages that now get their own.
 - Give the existing pages their entries from a checkout of the site, check the result with `git diff` and commit it:
