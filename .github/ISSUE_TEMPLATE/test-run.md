@@ -66,6 +66,7 @@ Tick a check when it passes. For a failure, add a sub-issue (*Sub-issues* → *C
 - [ ] **2.21 Details sheet**: *New post* opens a sheet asking the title, date, address, categories, tags and cover; categories and cover open on top of it, and Escape closes only the topmost. Afterwards the details show in short under the title, and *Edit* opens the sheet again (without the title). The title has a pencil after it and isn't hidden under the bar on a tablet or desktop
 - [ ] **2.22 Author**: A new draft has the signed-in user as author; *Author* in the details lists the names in use and the users, or takes another name; saving changes only that line. Home → *My drafts* shows only drafts with the signed-in user as author, with the author and no "updated by"
 - [ ] **2.23 Page bundle**: Open the sample post *A trail map* (a folder with `index.md` and `trail-map.svg`): the drawing shows above its `figure` shortcode, which stays a protected block, and follows the system's dark mode. Change a word and save: only `index.md` changes. In Markdown mode, set `image: "trail-map.svg"`: the cover thumbnail shows the drawing; in another post, `image: "/posts/trail-map/trail-map.svg"` (another page's bundle by its content path) shows it too
+- [ ] **2.24 Attach a file**: With `[files] accepted_types = ["application/pdf"]`, the toolbar has *Attach file* (paperclip; without the setting, no button). Pick a PDF: progress, then `[<file name>](…)` at the cursor with the name selected to type over (with text selected first, that text becomes the link). Several PDFs at once: a list of links. A file that isn't a PDF (also one renamed to `.pdf`) is refused with a message. Saving waits for the upload
 
 ## Publishing, archive and Bin
 
@@ -86,6 +87,7 @@ Before starting, save a listing of the public media bucket (`npx wrangler r2 obj
 - [ ] **3.14 Delete permanently**: In the *Bin*, an item → *Delete permanently* → confirm: gone from the repository; a deleted draft's photos are removed from the drafts bucket; the media bucket is unchanged
 - [ ] **3.15 Empty Bin**: *Empty Bin* → confirm with the number of items: one commit removes them all
 - [ ] **3.16 Nightly cleanup**: Upload a photo to a new draft and delete the draft permanently from the Bin with its photos already gone, or delete a draft's file directly on GitHub: its folder stays in the drafts bucket until the nightly run (`[drafts] cleanup_cron`, 03:17 UTC by default) after `[drafts] cleanup_after_days` (7) have passed, then it's gone. Folders of existing drafts (also in the Bin) stay. The Worker's logs show a `drafts_cleanup` line each night
+- [ ] **3.17 Published files**: Publish the draft from 2.24 (a test site made before this release needs the skeleton's `render-link.html` copied first): the PDF is in the media bucket under `files/<yyyy>/<mm>/` (a name already taken gets `-2`), the link uses the site's prefix (`/img/files/…`), and on the site it opens the PDF in the browser, which saves it under its own name
 
 ## Lists and editing published posts
 

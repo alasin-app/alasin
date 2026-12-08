@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: MIT
 //
-// Copies a draft's images from the private DRAFTS bucket to the public MEDIA
-// bucket when it is published. Never overwrites: every destination key is
-// checked first, and a taken name gets `-2`, `-3`… (main image and its resized
-// variants always share one name). Each copy records where it came from, so a
+// Copies a draft's images and attached files from the private DRAFTS bucket to
+// the public MEDIA bucket when it is published. Never overwrites: every
+// destination key is checked first, and a taken name gets `-2`, `-3`… (main
+// image and its resized variants always share one name; a file has no variants
+// and goes to `[files] path_pattern`). Each copy records where it came from, so a
 // retry after a failure reuses the copies it already made instead of making
 // new ones.
 
+import type { AlasinConfig } from "../../shared/config/schema";
+import { isFileExtension } from "../../shared/file-types";
 import { uniqueBaseName } from "../../shared/image-names";
 import { type Day, type DraftImageRef, mediaKey } from "../../shared/publish";
 
@@ -15,9 +18,24 @@ const SOURCE = "alasinSource";
 
 export interface MediaSettings {
   pathPattern: string;
+  /** `[files] path_pattern`, for attached files. */
+  filesPathPattern: string;
   contentPrefix: string;
   cacheControl: string;
 }
+
+/** The settings publishing uses, from the site's configuration. */
+export function mediaSettings(config: AlasinConfig): MediaSettings {
+  return {
+    pathPattern: config.media.path_pattern,
+    filesPathPattern: config.files.path_pattern,
+    contentPrefix: config.media.content_prefix,
+    cacheControl: config.media.cache_control,
+  };
+}
+
+/** `inline` with the file's name: a PDF opens in the browser and saves under its own name. */
+export const inlineDisposition = (file: string) => `inline; filename="${file.split("/").pop()!.replace(/["\\]/g, "")}"`;
 
 export class MissingImageError extends Error {
   constructor(readonly file: string) {
@@ -39,7 +57,7 @@ function variantsOf(main: string, files: string[]): { file: string; suffix: stri
 }
 
 /**
- * Copies the referenced images and their variants. Returns the public URL of
+ * Copies the referenced images with their variants, and the referenced files. Returns the public URL of
  * each referenced image, keyed `<draftId>/<file>`.
  */
 export async function copyDraftImages(
@@ -62,8 +80,11 @@ export async function copyDraftImages(
       listings.set(ref.draftId, files);
     }
     if (!files.includes(ref.file)) throw new MissingImageError(ref.file);
-    const parts = [{ file: ref.file, suffix: "" }, ...variantsOf(ref.file, files)];
-    const keysFor = (base: string) => parts.map((p) => ({ source: `${ref.draftId}/${p.file}`, key: mediaKey(settings.pathPattern, day, `${base}${p.suffix}`, extOf(p.file)) }));
+    // A file is copied alone: `report-2024.pdf` is never a variant of `report.pdf`.
+    const attached = isFileExtension(extOf(ref.file));
+    const parts = [{ file: ref.file, suffix: "" }, ...(attached ? [] : variantsOf(ref.file, files))];
+    const pattern = attached ? settings.filesPathPattern : settings.pathPattern;
+    const keysFor = (base: string) => parts.map((p) => ({ source: `${ref.draftId}/${p.file}`, key: mediaKey(pattern, day, `${base}${p.suffix}`, extOf(p.file)) }));
 
     // A name is free if none of its keys exists, or each existing one is our own earlier copy.
     const base = await uniqueBaseName(stemOf(ref.file), async (candidate) => {
@@ -82,7 +103,11 @@ export async function copyDraftImages(
       const object = await drafts.get(source);
       if (!object) throw new MissingImageError(source);
       const written = await media.put(key, await object.arrayBuffer(), {
-        httpMetadata: { contentType: object.httpMetadata?.contentType, cacheControl: settings.cacheControl },
+        httpMetadata: {
+          contentType: object.httpMetadata?.contentType,
+          cacheControl: settings.cacheControl,
+          ...(attached ? { contentDisposition: inlineDisposition(key) } : {}),
+        },
         customMetadata: { [SOURCE]: source },
         // Never replace an object that appeared since the check above.
         onlyIf: { etagDoesNotMatch: "*" },

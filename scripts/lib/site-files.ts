@@ -11,7 +11,7 @@
 // which is where they're split. No Node APIs, so tests can use it anywhere.
 
 /** Sections that are a site's own; everything else in alasin.toml every site shares. */
-export const SITE_SECTIONS = ["site", "github", "media", "drafts", "archive", "bin", "images", "editor", "categories", "preview"];
+export const SITE_SECTIONS = ["site", "github", "media", "drafts", "archive", "bin", "images", "files", "editor", "categories", "preview"];
 /** [github] keys of a site; the others (the GitHub App) every site shares. */
 const SITE_GITHUB_KEYS = ["owner", "repo", "branch", "installation_id"];
 const APP_GITHUB_KEYS = ["app_id", "client_id"];

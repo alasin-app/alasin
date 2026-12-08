@@ -15,6 +15,12 @@ describe("publish helpers", () => {
     expect(draftImageRefs("/api/draft-media/not-a-ulid/a.jpg")).toEqual([]);
   });
 
+  it("finds attached files in links, but not unknown or runnable types", () => {
+    expect(draftImageRefs(`[Slides](/api/draft-media/${ID}/slides.pdf) <a href="/api/draft-media/${ID}/x.html">x</a>`)).toEqual([
+      { draftId: ID, file: "slides.pdf" },
+    ]);
+  });
+
   it("builds media keys and content paths from the configured patterns", () => {
     const day = parseDay("2026-10-05T23:00:00Z")!;
     expect(mediaKey("{yyyy}/{mm}/{dd}/{name}.{ext}", day, "photo", "jpg")).toBe("2026/10/05/photo.jpg");

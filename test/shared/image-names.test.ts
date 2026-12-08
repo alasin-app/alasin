@@ -6,6 +6,7 @@ describe("image names", () => {
   it("keeps the original file name, lower-cased", () => {
     expect(baseNameFromUpload("IMG_3438.JPG")).toBe("img_3438");
     expect(baseNameFromUpload("img_3438.jpeg")).toBe("img_3438");
+    expect(baseNameFromUpload("....pdf", "file")).toBe("file");
     expect(baseNameFromUpload("DSC01234.HEIC")).toBe("dsc01234");
   });
 

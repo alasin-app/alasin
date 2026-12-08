@@ -113,6 +113,35 @@ describe("publish", () => {
     expect(gh.repo.files().get("content/posts/summer-trip.md")).toContain("/img/2026/10/15/photo.jpg");
   });
 
+  it("copies an attached file to [files] path_pattern, without variants, and rewrites its link", async () => {
+    const id = ulid();
+    await env.DRAFTS.put(`${id}/report.pdf`, "pdf", { httpMetadata: { contentType: "application/pdf" } });
+    // Looks like a variant of report.pdf, but files have none: it stays behind, unused.
+    await env.DRAFTS.put(`${id}/report-2024.pdf`, "other pdf", { httpMetadata: { contentType: "application/pdf" } });
+    await env.MEDIA.put("files/2026/10/report.pdf", "someone else's file");
+    const sha = await saveDraft(id, draft(id, `See [the report](/api/draft-media/${id}/report.pdf).`));
+    expect((await publish(id, { sha })).status).toBe(200);
+
+    expect(await keys(env.MEDIA)).toEqual(["files/2026/10/report-2.pdf", "files/2026/10/report.pdf"]);
+    expect(await (await env.MEDIA.get("files/2026/10/report.pdf"))!.text()).toBe("someone else's file");
+    const copy = await env.MEDIA.get("files/2026/10/report-2.pdf");
+    expect(await copy!.text()).toBe("pdf");
+    expect(copy!.httpMetadata?.contentType).toBe("application/pdf");
+    expect(copy!.httpMetadata?.contentDisposition).toBe('inline; filename="report-2.pdf"');
+    const published = gh.repo.files().get("content/posts/summer-trip.md")!;
+    expect(published).toContain("See [the report](/img/files/2026/10/report-2.pdf).");
+    expect(published).not.toContain("/api/draft-media/");
+  });
+
+  it("reports a missing attached file instead of publishing a dead link", async () => {
+    const id = ulid();
+    const sha = await saveDraft(id, draft(id, `[Slides](/api/draft-media/${id}/slides.pdf)`));
+    const res = await publish(id, { sha });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: "missing_image" });
+    expect(gh.repo.files().has(`drafts/posts/${id}.md`)).toBe(true);
+  });
+
   it("publishes only the saved version", async () => {
     const id = ulid();
     await putImage(`${id}/photo.jpg`);

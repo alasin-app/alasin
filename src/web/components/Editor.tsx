@@ -7,8 +7,11 @@
 
 import { apiPath } from "../lib/current-site";
 import { imageSrc } from "../lib/image-src";
-import { Bold, Check, ChevronLeft, Ellipsis, FileCode, Heading2, ImageOff, ImagePlus, Italic, Link, List, Pencil, Quote, RotateCw, TvMinimalPlay, X } from "lucide-preact";
+import { Bold, Check, ChevronLeft, Ellipsis, FileCode, Heading2, ImageOff, ImagePlus, Italic, Link, List, Paperclip, Pencil, Quote, RotateCw, TvMinimalPlay, X } from "lucide-preact";
 import { PhotoError, photosMarkdown, processPhoto, uploadPhoto } from "../lib/photos";
+import { attachableType, uploadFile } from "../lib/files";
+import { fileLinkText, withoutLink } from "../lib/file-links";
+import { FILE_EXTENSIONS, type FileType } from "../../shared/file-types";
 import type { ImageTarget, MarkdownEditor } from "../editor/markdown-editor";
 import { BodyEditor } from "./BodyEditor";
 import { useVisibleTop } from "../lib/visual-viewport";
@@ -63,12 +66,14 @@ interface Upload {
   token: string;
   file: File;
   name: string;
+  /** An attached file (uploaded as it is and linked), not a photo. */
+  fileType?: FileType;
   state: "processing" | "uploading" | "done" | "error";
   progress: number;
   error?: string;
 }
 
-/** Placeholder address for an image still uploading (never saved: saving waits for uploads). */
+/** Placeholder address for an image or file still uploading (never saved: saving waits for uploads). */
 const placeholder = (token: string) => `alasin-upload:${token}`;
 
 /** Every post and page has an author: a GitHub login, or a name for someone without one. */
@@ -200,6 +205,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const [videoError, setVideoError] = useState(false);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLInputElement>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   /** The gallery or single image whose + opened the photo menu (null: the toolbar, photos go at the cursor). */
   const photoTarget = useRef<ImageTarget | null>(null);
@@ -351,8 +357,31 @@ export function Editor(props: { me: Me; source: EditSource }) {
     }
   };
 
+  const fileMessage = (u: Upload, err: unknown): string => {
+    if (!(err instanceof PhotoError)) return t("files.failed");
+    if (err.code === "too_large") return t("files.tooLarge", { mb: String(state?.site.files?.maxUploadMb ?? "") });
+    if (err.code === "network") return t("photos.network");
+    if ((err as { status?: number }).status === 415) return t("files.unsupported", { name: u.name, types: acceptedFileTypes() });
+    return t("files.failed");
+  };
+  /** The accepted file types as their extensions, for messages: "PDF". */
+  const acceptedFileTypes = () =>
+    (state?.site.files?.acceptedTypes ?? []).map((type) => FILE_EXTENSIONS[type as FileType]?.toUpperCase()).filter(Boolean).join(", ");
+
   const runUpload = async (u: Upload) => {
     const site = state!.site;
+    if (u.fileType) {
+      try {
+        patchUpload(u.token, { state: "uploading", progress: 0, error: undefined });
+        const url = await uploadFile(uploadId, u.file, u.fileType, (p) => patchUpload(u.token, { progress: p }));
+        updateForm((f) => ({ body: f.body.split(placeholder(u.token)).join(url) }));
+        patchUpload(u.token, { state: "done", progress: 1 });
+        setTimeout(() => setUploads((list) => list.filter((x) => x.token !== u.token)), 1500);
+      } catch (err) {
+        patchUpload(u.token, { state: "error", error: fileMessage(u, err) });
+      }
+      return;
+    }
     try {
       patchUpload(u.token, { state: "processing", progress: 0, error: undefined });
       const image = await processPhoto(u.file, site);
@@ -397,7 +426,38 @@ export function Editor(props: { me: Me; source: EditSource }) {
 
   const removeUpload = (token: string) => {
     setUploads((list) => list.filter((x) => x.token !== token));
-    updateForm((f) => ({ body: f.body.replace(new RegExp(`!\\[\\]\\(${placeholder(token)}\\)\\n*`), "") }));
+    updateForm((f) => {
+      const body = f.body.replace(new RegExp(`!\\[\\]\\(${placeholder(token)}\\)\\n*`), "");
+      // A file's link: its text stays, without the link.
+      return { body: withoutLink(body, placeholder(token)) };
+    });
+  };
+
+  /** Attaches files: each linked at the cursor (the selected text, or its name, as the link text), uploaded one at a time. */
+  const addFiles = async (files: File[]) => {
+    if (!state || !files.length) return;
+    const site = state.site;
+    const list: Upload[] = [];
+    for (const file of files) {
+      const fileType = await attachableType(file, site).catch(() => null);
+      if (!fileType) {
+        setMessage(t("files.unsupported", { name: file.name, types: acceptedFileTypes() }));
+        continue;
+      }
+      if (file.size > (site.files?.maxUploadMb ?? 0) * 1024 * 1024) {
+        setMessage(t("files.tooLarge", { mb: String(site.files?.maxUploadMb ?? "") }));
+        continue;
+      }
+      list.push({ token: Math.random().toString(36).slice(2, 10), file, name: file.name || "file", fileType, state: "uploading", progress: 0 });
+    }
+    if (!list.length) return;
+    const ed = editorRef.current;
+    const links = list.map((u) => `[${fileLinkText(u.name)}](${placeholder(u.token)})`);
+    if (ed && list.length === 1) ed.wrap("[", `](${placeholder(list[0]!.token)})`, fileLinkText(list[0]!.name));
+    else if (ed) ed.insertBlock(links.map((l) => `- ${l}`).join("\n"));
+    else updateForm((f) => ({ body: `${f.body.replace(/\s+$/, "")}\n\n${links.join("\n\n")}\n` }));
+    setUploads((u) => [...u, ...list]);
+    for (const u of list) await runUpload(u);
   };
 
   const addPhotos = (files: File[], target: ImageTarget | null = null) => {
@@ -999,6 +1059,11 @@ export function Editor(props: { me: Me; source: EditSource }) {
           <button type="button" onClick={openVideo} aria-label={t("editor.video")}>
             <TvMinimalPlay size={20} aria-hidden="true" />
           </button>
+          {!!state?.site.files?.acceptedTypes.length && (
+            <button type="button" onClick={() => attachRef.current?.click()} aria-label={t("files.attach")} title={t("files.attach")}>
+              <Paperclip size={20} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             class="toolbar-end"
@@ -1019,6 +1084,18 @@ export function Editor(props: { me: Me; source: EditSource }) {
               const input = e.target as HTMLInputElement;
               addPhotos([...(input.files ?? [])], photoTarget.current);
               photoTarget.current = null;
+              input.value = "";
+            }}
+          />
+          <input
+            ref={attachRef}
+            type="file"
+            accept={(state?.site.files?.acceptedTypes ?? []).flatMap((type) => [type, `.${FILE_EXTENSIONS[type as FileType] ?? ""}`]).join(",")}
+            multiple
+            hidden
+            onChange={(e) => {
+              const input = e.target as HTMLInputElement;
+              void addFiles([...(input.files ?? [])]);
               input.value = "";
             }}
           />

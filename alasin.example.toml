@@ -303,6 +303,34 @@ main_quality = 85
 keep_exif = false
 
 
+
+# -----------------------------------------------------------------------------
+# [files] - attaching files (such as PDF documents) to posts and pages.
+# -----------------------------------------------------------------------------
+#
+# Off until accepted_types lists a type. Writers then get an "Attach file"
+# button: the file is uploaded with the draft and linked at the cursor,
+# [slides](/img/files/2026/10/slides.pdf), and copied to the media bucket when
+# the post or page is published, like an image (never overwriting).
+#
+# Links use [media] content_prefix. With "/img/", the site needs a link render
+# hook (layouts/_default/_markup/render-link.html) that maps the prefix to the
+# media domain, as its image hook does. With the full public_url, it doesn't.
+[files]
+
+# File types writers may attach. The file's content decides its type. Only
+# types that can never run in a browser can be listed (never HTML, SVG or
+# scripts). Type: array of strings from "application/pdf". Default: [] (off).
+# accepted_types = ["application/pdf"]
+
+# R2 key of published files, in the media bucket. Placeholders as in
+# [media] path_pattern: {yyyy}, {mm}, {dd}, {name}, {ext}.
+# Type: string. Default: "files/{yyyy}/{mm}/{name}.{ext}".
+path_pattern = "files/{yyyy}/{mm}/{name}.{ext}"
+
+# Maximum size of one attached file, in MB. Type: number. Default: 25.
+max_upload_mb = 25
+
 # -----------------------------------------------------------------------------
 # [editor] - editing behaviour.
 # -----------------------------------------------------------------------------
