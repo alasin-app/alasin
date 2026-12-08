@@ -123,6 +123,44 @@ describe("publish", () => {
     expect(gh.repo.files().has(`drafts/posts/${id}.md`)).toBe(true);
   });
 
+  it("publishes unsaved changes sent with it in one commit, without saving the draft first", async () => {
+    const id = ulid();
+    await putImage(`${id}/photo.jpg`);
+    const sha = await saveDraft(id, draft(id, "Saved text."));
+    const before = gh.repo.commits.size;
+    const res = await publish(id, { sha, content: draft(id, `Changed text.\n\n![](/api/draft-media/${id}/photo.jpg)`) });
+    expect(res.status).toBe(200);
+    expect(gh.repo.commits.size).toBe(before + 1);
+    expect(gh.repo.lastCommit().message).toBe("Publish post: Summer trip");
+    const files = gh.repo.files();
+    expect(files.has(`drafts/posts/${id}.md`)).toBe(false);
+    expect(files.get("content/posts/summer-trip.md")).toContain("Changed text.");
+    expect(files.get("content/posts/summer-trip.md")).toContain("/img/2026/10/15/photo.jpg");
+  });
+
+  it("publishes a draft never saved in one commit that only adds the published file", async () => {
+    const id = ulid();
+    const before = gh.repo.commits.size;
+    const res = await publish(id, { sha: null, content: draft(id, "Never saved.") });
+    expect(res.status).toBe(200);
+    expect(gh.repo.commits.size).toBe(before + 1);
+    expect(gh.repo.files().get("content/posts/summer-trip.md")).toContain("Never saved.");
+  });
+
+  it("refuses unsaved changes to a draft changed elsewhere, or without their draft ID, and changes nothing", async () => {
+    const id = ulid();
+    // Saved from another device meanwhile.
+    await saveDraft(id, draft(id, "From elsewhere."));
+    expect((await publish(id, { sha: null, content: draft(id, "Mine.") })).status).toBe(409);
+    expect((await publish(id, { sha: "0".repeat(40), content: draft(id, "Mine.") })).status).toBe(409);
+    const other = ulid();
+    const fresh = ulid();
+    expect((await publish(fresh, { sha: null, content: draft(other, "Wrong ID.") })).status).toBe(400);
+    expect((await publish(fresh, { sha: null })).status).toBe(400);
+    expect([...gh.repo.files().keys()].some((f) => f.startsWith("content/"))).toBe(false);
+    expect(gh.repo.files().get(`drafts/posts/${id}.md`)).toContain("From elsewhere.");
+  });
+
   it("uses the author's day for folders named by date", async () => {
     const id = ulid();
     await putImage(`${id}/photo.jpg`);

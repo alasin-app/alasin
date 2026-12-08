@@ -435,22 +435,28 @@ export function Editor(props: { me: Me; source: EditSource }) {
   };
 
   /** Commits the draft; the new blob SHA, or null if it wasn't saved. */
-  const save = async (opts: { overwrite?: boolean } = {}): Promise<string | null> => {
-    if (!state || status === "saving" || status === "publishing" || readOnly) return null;
+  /** Whether the text can be saved or published now: no save or publish under way, uploads done, a title and an author. */
+  const canSave = (): boolean => {
+    if (!state || status === "saving" || status === "publishing" || readOnly) return false;
     if (uploading) {
       setMessage(t("photos.waitForUploads"));
-      return null;
+      return false;
     }
     if (!state.doc.form.title.trim()) {
       setMessage(t("editor.needTitle"));
       titleRef.current?.focus();
-      return null;
+      return false;
     }
     if (!hasAuthor(state.doc.form)) {
       setMessage(t("editor.needAuthor"));
       setDetailsSheet("edit");
-      return null;
+      return false;
     }
+    return true;
+  };
+
+  const save = async (opts: { overwrite?: boolean } = {}): Promise<string | null> => {
+    if (!state || !canSave()) return null;
     setStatus("saving");
     setMessage(null);
     const { content: toSave, body, author } = prepareSave(state.doc, state.site, { rich: mode === "rich", saved: state.savedContent, draft: isDraft });
@@ -522,18 +528,21 @@ export function Editor(props: { me: Me; source: EditSource }) {
     }
   };
 
-  /** Saves any changes, then publishes the saved version. */
+  /**
+   * Publishes the draft. Changes not saved yet go with it, published in the
+   * same commit rather than saved to the draft first; if publishing fails,
+   * they're still in this device's copy.
+   */
   const publish = async () => {
-    if (!state || source.kind !== "draft") return;
-    const sha = unsaved || !state.sha ? await save() : state.sha;
-    if (!sha) return;
+    if (!state || source.kind !== "draft" || !canSave()) return;
+    const changes = unsaved || !state.sha ? prepareSave(state.doc, state.site, { rich: mode === "rich", saved: state.savedContent, draft: true }).content : undefined;
     setStatus("publishing");
     setMessage(null);
     try {
       const res = await api<{ path: string }>(`/api/drafts/${type}/${source.id}/publish`, {
         method: "POST",
         // The post's day as the author sees it, for folders named by date.
-        body: { sha, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined, lockId: lock.lockId },
+        body: { sha: state.sha ?? null, content: changes, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined, lockId: lock.lockId },
       });
       await deleteLocalDraft(me.user.id, type, localId);
       setPublished(res.path);
