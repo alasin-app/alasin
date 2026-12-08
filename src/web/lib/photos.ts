@@ -64,7 +64,7 @@ export function processPhoto(file: Blob, site: SiteSettings): Promise<ProcessedI
 }
 
 /** PUT with upload progress (fetch has none). */
-function put(url: string, blob: Blob, type: string, onProgress: (loaded: number) => void): Promise<void> {
+export function put(url: string, blob: Blob, type: string, onProgress: (loaded: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
@@ -87,7 +87,7 @@ function put(url: string, blob: Blob, type: string, onProgress: (loaded: number)
   });
 }
 
-async function withRetry<T>(run: () => Promise<T>): Promise<T> {
+export async function withRetry<T>(run: () => Promise<T>): Promise<T> {
   const delays = [1000, 3000, 7000];
   for (let attempt = 0; ; attempt++) {
     try {

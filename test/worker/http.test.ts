@@ -135,6 +135,17 @@ describe("CSRF protection", () => {
     expect(res.status).toBe(415);
   });
 
+  it("allows a PDF body only on the draft media upload route", async () => {
+    const { cookie } = await login(gh, ALLOWED_USER);
+    const res = await call("/api/me", {
+      method: "POST",
+      cookie,
+      headers: { "X-Alasin": "1", Origin: APP_URL, "Content-Type": "application/pdf" },
+      body: "%PDF-1.7",
+    });
+    expect(res.status).toBe(415);
+  });
+
   it("checks CSRF before authentication", async () => {
     const res = await call("/api/anything", { method: "DELETE" });
     expect(res.status).toBe(403);

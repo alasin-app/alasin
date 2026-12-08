@@ -87,6 +87,14 @@ Starts right away.
 title: "Only front matter"
 ---
 `,
+  "links to attached files, draft and published": `---
+title: "Slides"
+---
+
+See [the slides](/api/draft-media/01JA2B3C4D5E6F7G8H9JKMNPQR/slides.pdf) and [last year's \\[old\\]](/img/files/2025/10/slides.pdf "Slides").
+
+- [Programme](/img/files/2026/10/programme.pdf)
+`,
 };
 
 describe("round trip: opening and saving without changes", () => {

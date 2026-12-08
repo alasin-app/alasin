@@ -157,6 +157,89 @@ describe("draft media", () => {
   });
 });
 
+describe("attached files", () => {
+  const pdf = () => new TextEncoder().encode("%PDF-1.7\n%\xe2\xe3\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+  const withFiles = (files: Record<string, unknown> = {}) => ({
+    ALASIN_CONFIG_JSON: JSON.stringify(parseConfig({ ...testConfig, files: { accepted_types: ["application/pdf"], ...files } })),
+  });
+
+  it("are refused while the site accepts no file types (the default)", async () => {
+    const id = ulid();
+    const res = await upload(id, "slides.pdf", pdf(), "application/pdf");
+    expect(res.status).toBe(415);
+    expect((await env.DRAFTS.list({ prefix: `${id}/` })).objects).toHaveLength(0);
+  });
+
+  it("stores a PDF under the draft's prefix, with its type and file name set by the server", async () => {
+    const id = ulid();
+    const res = await upload(id, "slides.pdf", pdf(), "application/pdf", withFiles());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ key: `${id}/slides.pdf`, url: `/api/draft-media/${id}/slides.pdf` });
+    const object = await env.DRAFTS.head(`${id}/slides.pdf`);
+    expect(object?.httpMetadata?.contentType).toBe("application/pdf");
+    expect(object?.httpMetadata?.contentDisposition).toBe('inline; filename="slides.pdf"');
+    expect((await env.MEDIA.list()).objects).toHaveLength(0);
+  });
+
+  it("rejects HTML, SVG and anything else that isn't a PDF, whatever its name or declared type", async () => {
+    const id = ulid();
+    const html = new TextEncoder().encode("<!doctype html><script>alert(1)</script>");
+    expect((await upload(id, "x.pdf", html, "application/pdf", withFiles())).status).toBe(415);
+    expect((await upload(id, "x.pdf", svg(), "application/pdf", withFiles())).status).toBe(415);
+    expect((await upload(id, "x.pdf", jpeg(), "application/pdf", withFiles())).status).toBe(415);
+    expect((await upload(id, "x.html", pdf(), "text/html", withFiles())).status).toBeGreaterThanOrEqual(400);
+    expect((await env.DRAFTS.list({ prefix: `${id}/` })).objects).toHaveLength(0);
+  });
+
+  it("rejects a declared type that doesn't match the content", async () => {
+    const id = ulid();
+    expect((await upload(id, "x.pdf", pdf(), "image/jpeg", withFiles())).status).toBe(415);
+    expect((await upload(id, "x.jpg", pdf(), "application/pdf", withFiles())).status).toBe(415);
+  });
+
+  it("only takes file types that can never run in a browser", () => {
+    expect(() => parseConfig({ ...testConfig, files: { accepted_types: ["text/html"] } })).toThrow();
+    expect(() => parseConfig({ ...testConfig, files: { accepted_types: ["image/svg+xml"] } })).toThrow();
+  });
+
+  it("rejects files over [files] max_upload_mb", async () => {
+    const id = ulid();
+    const res = await upload(id, "big.pdf", pdf(), "application/pdf", withFiles({ max_upload_mb: 0.00001 }));
+    expect(res.status).toBe(413);
+  });
+
+  it("serves a draft file to logged-in users only, with its name, never sniffed or cached", async () => {
+    const id = ulid();
+    await upload(id, "slides.pdf", pdf(), "application/pdf", withFiles());
+    const res = await call(`/api/draft-media/${id}/slides.pdf`, { cookie });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/pdf");
+    expect(res.headers.get("Content-Disposition")).toBe('inline; filename="slides.pdf"');
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect((await call(`/api/draft-media/${id}/slides.pdf`)).status).toBe(401);
+  });
+
+  it("gives a file a free name, shared with the draft's images", async () => {
+    const id = ulid();
+    await upload(id, "report.jpg", jpeg(), "image/jpeg");
+    const res = await call(`/api/draft-media/${id}/names`, {
+      method: "POST",
+      cookie,
+      headers: { "X-Alasin": "1", Origin: APP_URL, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Report.PDF", kind: "file" }),
+    });
+    expect(await res.json()).toEqual({ base: "report-2" });
+  });
+
+  it("leaves files out of the draft's image list", async () => {
+    const id = ulid();
+    await upload(id, "slides.pdf", pdf(), "application/pdf", withFiles());
+    const res = await call(`/api/draft-media/${id}`, { cookie });
+    expect(await res.json()).toEqual({ images: [] });
+  });
+});
+
 describe("draft media listing", () => {
   it("lists main images with their smallest variant as thumbnail", async () => {
     const id = ulid();

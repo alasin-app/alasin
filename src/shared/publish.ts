@@ -5,18 +5,19 @@
 // route does the copying and the commit.
 
 import type { AlasinConfig } from "./config/schema";
+import { FILE_EXTENSION_PATTERN } from "./file-types";
 import { joinFile, parseFields, setFields, slugify, splitFrontMatter, utcIso } from "./frontmatter";
 import { fillParent, validParent } from "./page-parent";
 
-/** A draft image as written in Markdown: `/api/draft-media/<draftId>/<file>`. */
-const DRAFT_IMAGE = /\/api\/draft-media\/([0-9A-HJKMNP-TV-Z]{26})\/([a-z0-9][a-z0-9_-]{0,79}\.(?:jpg|png|webp|gif))/g;
+/** A draft image or attached file as written in Markdown: `/api/draft-media/<draftId>/<file>`. */
+const DRAFT_IMAGE = new RegExp(`/api/draft-media/([0-9A-HJKMNP-TV-Z]{26})/([a-z0-9][a-z0-9_-]{0,79}\\.(?:jpg|png|webp|gif|${FILE_EXTENSION_PATTERN}))`, "g");
 
 export interface DraftImageRef {
   draftId: string;
   file: string;
 }
 
-/** The draft images a text refers to, each once, in order of first use. */
+/** The draft images and attached files a text refers to, each once, in order of first use. */
 export function draftImageRefs(text: string): DraftImageRef[] {
   const seen = new Map<string, DraftImageRef>();
   for (const m of text.matchAll(DRAFT_IMAGE)) {
@@ -88,7 +89,7 @@ export function contentUrl(pattern: string, slug: string, day: Day, parent = "")
     .replaceAll("{slug}", slug).replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd);
 }
 
-/** Draft image URLs replaced by their public ones, anywhere in the file. */
+/** Draft image and file URLs replaced by their public ones, anywhere in the file. */
 export function replaceImageUrls(text: string, urls: Map<string, string>): string {
   return text.replace(DRAFT_IMAGE, (whole, id: string, file: string) => urls.get(`${id}/${file}`) ?? whole);
 }

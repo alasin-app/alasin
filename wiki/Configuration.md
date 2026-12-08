@@ -106,6 +106,16 @@ Automatic resizing in the browser.
 | `main_quality` | number | `85` | `85` | JPEG quality of the main image (1–100). |
 | `keep_exif` | boolean | `false` | `false` | Keep EXIF metadata (camera, date) in the main image. GPS location is always removed. |
 
+### `[files]`
+
+Attaching files (such as PDF documents) to posts and pages: uploaded to the media bucket and linked from the text.
+
+| Option | Type | Default | Example | Description |
+| --- | --- | --- | --- | --- |
+| `accepted_types` | array of one of "application/pdf" | `[]` | — | File types writers may attach to posts and pages, e.g. `["application/pdf"]`. Empty (the default) turns attaching files off. The file's content decides its type. Only types that can't run in a browser can be listed: never HTML, SVG or scripts. |
+| `path_pattern` | string | `"files/{yyyy}/{mm}/{name}.{ext}"` | `"files/{yyyy}/{mm}/{name}.{ext}"` | R2 key pattern for published files, in `MEDIA` next to the images. Placeholders as in `[media] path_pattern`: `{yyyy}`, `{mm}`, `{dd}` (from the post date), `{name}` (the original file name, lower-cased and URL-safe; `-2`, `-3`… only if that name is already taken), `{ext}` (from the file type). Links use `[media] content_prefix`, so the site's link render hook must map it to the media domain as its image hook does, unless `content_prefix` is the full `public_url`. |
+| `max_upload_mb` | number | `25` | `25` | Maximum size of one attached file, in MB. |
+
 ### `[editor]`
 
 Editor behaviour.

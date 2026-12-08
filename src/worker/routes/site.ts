@@ -125,6 +125,7 @@ site.get("/", async (c) => {
       acceptedTypes: img.accepted_types,
       maxUploadMb: img.max_upload_mb,
     },
+    files: { acceptedTypes: config.files.accepted_types, maxUploadMb: config.files.max_upload_mb },
     lock: { heartbeatSeconds: config.editor.lock_heartbeat_seconds, expirySeconds: config.editor.lock_expiry_seconds },
   });
 });

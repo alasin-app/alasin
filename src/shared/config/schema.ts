@@ -252,6 +252,29 @@ const images = z
   .strict()
   .describe("Automatic resizing in the browser.");
 
+const files = z
+  .object({
+    accepted_types: z
+      // Only types src/shared/file-types.ts can recognise by content (a test keeps the two equal).
+      .array(z.enum(["application/pdf"]))
+      .default([])
+      .describe(
+        "File types writers may attach to posts and pages, e.g. `[\"application/pdf\"]`. Empty (the default) turns attaching files off. The file's content decides its type. Only types that can't run in a browser can be listed: never HTML, SVG or scripts.",
+      ),
+    path_pattern: z
+      .string()
+      .default("files/{yyyy}/{mm}/{name}.{ext}")
+      .describe(
+        "R2 key pattern for published files, in `MEDIA` next to the images. Placeholders as in `[media] path_pattern`: `{yyyy}`, `{mm}`, `{dd}` (from the post date), `{name}` (the original file name, lower-cased and URL-safe; `-2`, `-3`… only if that name is already taken), `{ext}` (from the file type). Links use `[media] content_prefix`, so the site's link render hook must map it to the media domain as its image hook does, unless `content_prefix` is the full `public_url`.",
+      )
+      .refine((p) => p.includes("{name}") && !p.startsWith("/") && !p.includes(".."), {
+        message: "must contain {name}, must not start with '/' and must not contain '..'",
+      }),
+    max_upload_mb: z.number().positive().max(100).default(25).describe("Maximum size of one attached file, in MB."),
+  })
+  .strict()
+  .describe("Attaching files (such as PDF documents) to posts and pages: uploaded to the media bucket and linked from the text.");
+
 const editor = z
   .object({
     lock_heartbeat_seconds: z.number().int().min(10).max(600).default(60).describe("How often an open editor renews its lock."),
@@ -356,6 +379,7 @@ export const configSchema = z
     archive: archive.prefault({}),
     bin: bin.prefault({}),
     images: images.prefault({}),
+    files: files.prefault({}),
     editor: editor.prefault({}),
     categories: categories.prefault({}),
     preview: preview.prefault({}),

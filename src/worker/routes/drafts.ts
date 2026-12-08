@@ -21,7 +21,7 @@ import { isUlid } from "../../shared/ulid";
 import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { ConflictError, Repo } from "../lib/repo";
-import { copyDraftImages, MissingImageError } from "../lib/publish-media";
+import { copyDraftImages, mediaSettings, MissingImageError } from "../lib/publish-media";
 import { pageParentOf, usesParent } from "../../shared/page-parent";
 import { menuAncestors, parentPageExists, withMenuEntry } from "../lib/page-tree";
 import { contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, publishedText } from "../../shared/publish";
@@ -212,14 +212,10 @@ drafts.post("/:type/:id/publish", async (c) => {
 
   let urls: Map<string, string>;
   try {
-    urls = await copyDraftImages(c.var.drafts, c.var.media, draftImageRefs(text), day, {
-      pathPattern: config.media.path_pattern,
-      contentPrefix: config.media.content_prefix,
-      cacheControl: config.media.cache_control,
-    });
+    urls = await copyDraftImages(c.var.drafts, c.var.media, draftImageRefs(text), day, mediaSettings(config));
   } catch (err) {
     if (err instanceof MissingImageError) {
-      return c.json({ error: "missing_image", message: `An image in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
+      return c.json({ error: "missing_image", message: `An image or file in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
     }
     throw err;
   }

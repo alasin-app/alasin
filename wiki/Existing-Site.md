@@ -23,6 +23,20 @@ It opens every Markdown file with the editor's own code and saves it unchanged, 
 
 Posts and pages kept as page bundles (a folder with the text in `index.md` and other files next to it) are edited like any other. Images the bundle refers to by a path of their own are shown in the editor but never changed: one next to `index.md` named in a shortcode's `src` (e.g. `{{< figure src="map.svg" >}}`) or as the cover, and one in another page's bundle by its content path (e.g. `image: "/pages/guide/logo.png"`).
 
+Files such as PDF documents can be attached to posts and pages once `[files] accepted_types = ["application/pdf"]` is set. Writers then get *Attach file*. It uploads the file with the draft and inserts a link, `[slides](/img/files/2026/10/slides.pdf)`, and publishing copies the file to the media bucket under `[files] path_pattern`, as with images. Links use `[media] content_prefix`. With a prefix such as `/img/`, the site needs a link render hook that maps it to the media domain, as its image hook does, for example in `layouts/_default/_markup/render-link.html`:
+
+```go-html-template
+{{- $u := .Destination -}}
+{{- if hasPrefix $u "/img/" -}}
+  {{- $u = printf "%s/%s" (strings.TrimSuffix "/" site.Params.imagesBaseURL) (strings.TrimPrefix "/img/" $u) -}}
+{{- end -}}
+<a href="{{ $u | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text | safeHTML }}</a>
+```
+
+If the theme has a link render hook of its own, change that one instead of replacing it. Files the site already keeps in the bucket stay as they are.
+
+*Media* then has *Photos* and *Files*. *Files* lists every file of an accepted type under the folder `[files] path_pattern` starts with (`files/` by default), including files put there before, and shows which ones posts and pages link to. One linked from nothing can be moved to the Bin. Only the site's content is searched for links: a file linked only from a menu, a template or another site shows as orphaned, so check before deleting one. Files elsewhere in the bucket are not listed.
+
 Pages in folders under `pages_dir` (a page with its subpages, e.g. `event2026.md` or `event2026/event2026.md`, and `event2026/schedule.md`) are edited like any other. To let writers create a page under another page and move pages between parents, set `page_filename = "{parent}/{slug}.md"` (and, if the site keeps `url` fields, `page_url = "/{parent}/{slug}/"`): pages then have an *Under* choice. A page's subpages go in the folder named after it; a page bundle (`index.md`) can't have any, since Hugo treats the other files in its folder as its resources.
 
 A page keeps what is under it. When its address changes, or it is moved under another page, its folder moves with it in the same commit: the subpages, a bundle's files, and the drafts that are to go under it. The page, and each page under it whose `url` follows `page_url`, gets its new address and keeps the old one in `aliases`, so links to it still work; a `url` written by hand stays as it is. A page without a `slug` field keeps its file name when only its date changes. A page with pages under it can't be unpublished, archived or deleted until they are moved or deleted. The Pages list shows pages as a tree: a page's subpages under it, and a draft under the page it is to go under.
@@ -48,6 +62,15 @@ The entry is written when a page is published or saved, and renamed when a page 
   ```
 
 Without `page_menu`, Alasin never writes menus: a menu kept in the site configuration, or by hand in front matter, stays as it is.
+
+**A site that already has a page tree in another shape.** A site converted from another system often shows a page's parent only in its address (`guides-printer.md` at `/guides/printer/`), and keeps its menu in the site configuration. Before turning on `{parent}` and `page_menu`, in a checkout of the site:
+
+1. **Move the pages into folders.** Move each page into the folder of the page above it, named after its slug (`guides/printer.md`; with `git mv`, so its history follows). A page keeps its address if it has a `url` field, or if the site's permalinks don't use the folder (e.g. `pages = "/:slug/"`); otherwise give it a `url` first.
+2. **Bundles with pages under them.** A page bundle (`guides/index.md`) can't have pages under it. Make it `guides/guides.md` with its files next to it: they are still published at the same address, but Hugo no longer treats them as the page's resources, so a shortcode that reads them with `.Page.Resources.Get` needs a fallback, such as reading the file from the page's folder with `os.ReadFile`.
+3. **Carry the menu over.** Give each page that is in the menu a `menus.main` with its entry's `weight` and, if it differs from the page's title, its `name`. Give each page that isn't in the menu `menuHidden: true`. Then run `npm run menu-entries` (above): it adds the identifiers and parents and keeps the rest. Keep in the configuration only the entries that aren't pages, such as the home page and links to other sites; one whose `parent` names a page uses the page's new identifier (`p_` and its folder, e.g. `p_guides`). With `page_menu`, the menu follows the page tree: if the menu put a page under a heading it isn't under, either keep the menu in the configuration (no `page_menu`) or move the page to match the menu.
+4. **Check.** Build the site before and after into two folders and compare them (`diff -r`). Every page, file and alias should be where it was, and the menu the same; only IDs Hugo derives from a file's path (e.g. of galleries) may differ.
+
+Commit and push the moved pages to the branch Alasin uses first, then deploy Alasin with the new configuration. If `page_menu` were on while the configuration still lists the pages, Alasin would give them entries of their own as well, and they would show twice in the menu.
 
 ## 3. Run setup
 

@@ -4,6 +4,7 @@
 // body. Combined with SameSite=Lax cookies.
 
 import type { MiddlewareHandler } from "hono";
+import { FILE_TYPES } from "../../shared/file-types";
 import type { AppEnv } from "../app";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -21,10 +22,12 @@ export function csrf(): MiddlewareHandler<AppEnv> {
     const declaredEmpty = c.req.header("Content-Length") === "0";
     if (c.req.raw.body !== null && !declaredEmpty) {
       const type = (c.req.header("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase();
-      // Image uploads send the file itself (also a site's, under /api/sites/<id>/); everything else is JSON.
-      const imageUpload =
-        c.req.method === "PUT" && /^\/api\/(?:sites\/[^/]+\/)?draft-media\//.test(c.req.path) && /^image\/(jpeg|png|webp|gif)$/.test(type ?? "");
-      if (type !== "application/json" && !imageUpload) {
+      // Image and file uploads send the file itself (also a site's, under /api/sites/<id>/); everything else is JSON.
+      const upload =
+        c.req.method === "PUT" &&
+        /^\/api\/(?:sites\/[^/]+\/)?draft-media\//.test(c.req.path) &&
+        (/^image\/(jpeg|png|webp|gif)$/.test(type ?? "") || (FILE_TYPES as string[]).includes(type ?? ""));
+      if (type !== "application/json" && !upload) {
         return c.json({ error: "unsupported_media_type", message: "Expected a JSON body." }, 415);
       }
     }
