@@ -49,6 +49,15 @@ The entry is written when a page is published or saved, and renamed when a page 
 
 Without `page_menu`, Alasin never writes menus: a menu kept in the site configuration, or by hand in front matter, stays as it is.
 
+**A site that already has a page tree in another shape.** A site converted from another system often shows a page's parent only in its address (`guides-printer.md` at `/guides/printer/`), and keeps its menu in the site configuration. Before turning on `{parent}` and `page_menu`, in a checkout of the site:
+
+1. **Move the pages into folders.** Move each page into the folder of the page above it, named after its slug (`guides/printer.md`; with `git mv`, so its history follows). A page keeps its address if it has a `url` field, or if the site's permalinks don't use the folder (e.g. `pages = "/:slug/"`); otherwise give it a `url` first.
+2. **Bundles with pages under them.** A page bundle (`guides/index.md`) can't have pages under it. Make it `guides/guides.md` with its files next to it: they are still published at the same address, but Hugo no longer treats them as the page's resources, so a shortcode that reads them with `.Page.Resources.Get` needs a fallback, such as reading the file from the page's folder with `os.ReadFile`.
+3. **Carry the menu over.** Give each page that is in the menu a `menus.main` with its entry's `weight` and, if it differs from the page's title, its `name`. Give each page that isn't in the menu `menuHidden: true`. Then run `npm run menu-entries` (above): it adds the identifiers and parents and keeps the rest. Keep in the configuration only the entries that aren't pages, such as the home page and links to other sites; one whose `parent` names a page uses the page's new identifier (`p_` and its folder, e.g. `p_guides`). With `page_menu`, the menu follows the page tree: if the menu put a page under a heading it isn't under, either keep the menu in the configuration (no `page_menu`) or move the page to match the menu.
+4. **Check.** Build the site before and after into two folders and compare them (`diff -r`). Every page, file and alias should be where it was, and the menu the same; only IDs Hugo derives from a file's path (e.g. of galleries) may differ.
+
+Commit and push the moved pages to the branch Alasin uses first, then deploy Alasin with the new configuration. If `page_menu` were on while the configuration still lists the pages, Alasin would give them entries of their own as well, and they would show twice in the menu.
+
 ## 3. Run setup
 
 Keep each site's configuration in its own folder (see [Configuration Files](Configuration-Files.md)); name it after the site repository:
