@@ -29,3 +29,15 @@ export function sniffFileType(b: Uint8Array): FileType | null {
   if (b.length >= 5 && ascii(b, 0, 5) === "%PDF-") return "application/pdf";
   return null;
 }
+
+/** A published file's key: an accepted file type's extension (any case, as files already in a bucket may have). */
+export const ATTACHMENT = new RegExp(`\\.(?:${FILE_EXTENSION_PATTERN})$`, "i");
+
+/**
+ * The folder all published files are under: `[files] path_pattern` up to its
+ * first placeholder's folder (`files/{yyyy}/{mm}/{name}.{ext}` → `files/`).
+ */
+export function filesRoot(pattern: string): string {
+  const fixed = pattern.slice(0, pattern.indexOf("{") === -1 ? pattern.length : pattern.indexOf("{"));
+  return fixed.slice(0, fixed.lastIndexOf("/") + 1);
+}

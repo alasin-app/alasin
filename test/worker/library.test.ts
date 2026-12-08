@@ -54,4 +54,19 @@ describe("media library", () => {
     expect((await call("/api/media/files?prefix=../x", { cookie })).status).toBe(400);
     expect((await call("/api/media/year?prefix=2025/", { cookie }, limited)).status).toBe(400);
   });
+
+  it("lists attached files apart, under the files folder only, with their sizes", async () => {
+    for (const key of ["files/2026/10/slides.pdf", "files/2026/10/cover.jpg", "files/old/Programme.PDF", "2026/10/16/stray.pdf"]) await env.MEDIA.put(key, "pdf bytes");
+    const res = (await get("/api/media/attachments")) as { prefix: string; files: { key: string; size: number }[]; cursor: string | null };
+    expect(res.prefix).toBe("files/");
+    expect(res.files.map((f) => f.key)).toEqual(["files/2026/10/slides.pdf", "files/old/Programme.PDF"]);
+    expect(res.files[0]!.size).toBe(9);
+    expect(res.cursor).toBeNull();
+    // Never in the photos' lists.
+    const month = (await get("/api/media/files?prefix=2026/10/")) as { files: { key: string }[] };
+    expect(month.files.map((f) => f.key)).not.toContain("2026/10/16/stray.pdf");
+    // Another pattern, another folder.
+    const docs = JSON.stringify(parseConfig({ ...testConfig, files: { path_pattern: "docs/{yyyy}/{name}.{ext}" } }));
+    expect(((await get("/api/media/attachments", { ALASIN_CONFIG_JSON: docs })) as { files: unknown[] }).files).toEqual([]);
+  });
 });

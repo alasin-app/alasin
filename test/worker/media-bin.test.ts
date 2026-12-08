@@ -99,3 +99,49 @@ describe("the Bin for images", () => {
     expect(await env.MEDIA.head("2026/10/16/b.jpg")).not.toBeNull();
   });
 });
+
+describe("the Bin for attached files", () => {
+  beforeEach(async () => {
+    const meta = { httpMetadata: { contentType: "application/pdf", contentDisposition: 'inline; filename="report.pdf"' } };
+    for (const key of ["files/2026/10/report.pdf", "files/2026/10/report-2024.pdf", "files/2026/10/report-480.webp"]) await env.MEDIA.put(key, `bytes of ${key}`, meta);
+  });
+
+  it("moves only the file itself: report-2024.pdf isn't a size of report.pdf", async () => {
+    const res = await post("delete", { keys: ["files/2026/10/report.pdf"] });
+    expect(res.status).toBe(200);
+    expect(await keysOf(env.DRAFTS)).toEqual(["media-bin/files/2026/10/report.pdf"]);
+    expect(await env.MEDIA.head("files/2026/10/report-2024.pdf")).not.toBeNull();
+    expect(await env.MEDIA.head("files/2026/10/report-480.webp")).not.toBeNull();
+
+    const listed = (await (await call("/api/media-bin", { cookie })).json()) as { images: unknown[]; files: { key: string; size: number; deletedBy: string }[] };
+    expect(listed.images).toEqual([]);
+    expect(listed.files).toEqual([{ key: "files/2026/10/report.pdf", size: 33, deletedBy: expect.any(String), deletedAt: expect.any(String) }]);
+
+    const file = await call("/api/media-bin/file?key=files/2026/10/report.pdf", { cookie });
+    expect(file.headers.get("Content-Type")).toBe("application/pdf");
+    expect(file.headers.get("Content-Disposition")).toBe('inline; filename="report.pdf"');
+    expect(file.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    expect((await post("recover", { key: "files/2026/10/report.pdf" })).status).toBe(200);
+    const back = (await env.MEDIA.get("files/2026/10/report.pdf"))!;
+    expect(back.httpMetadata?.contentDisposition).toBe('inline; filename="report.pdf"');
+    expect(await keysOf(env.DRAFTS)).toEqual([]);
+
+    await post("delete", { keys: ["files/2026/10/report.pdf"] });
+    expect((await post("purge", { keys: ["files/2026/10/report.pdf"] })).status).toBe(200);
+    expect(await keysOf(env.DRAFTS)).toEqual([]);
+    expect(await env.MEDIA.head("files/2026/10/report-2024.pdf")).not.toBeNull();
+  });
+
+  it("takes an image's sizes but never a file that looks like one", async () => {
+    await env.MEDIA.put("2026/10/16/b-2024.pdf", "a document");
+    await post("delete", { keys: ["2026/10/16/b.jpg"] });
+    expect(await env.MEDIA.head("2026/10/16/b-2024.pdf")).not.toBeNull();
+  });
+
+  it("refuses files outside the files folder", async () => {
+    await env.MEDIA.put("2026/10/16/stray.pdf", "pdf");
+    expect((await post("delete", { keys: ["2026/10/16/stray.pdf"] })).status).toBe(400);
+    expect((await post("delete", { keys: ["files/2026/10/x.html"] })).status).toBe(400);
+  });
+});

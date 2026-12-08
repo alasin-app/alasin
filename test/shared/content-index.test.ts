@@ -111,6 +111,29 @@ describe("media usage", () => {
     const used = mediaUsage(index);
     expect(["section.jpg", "b.jpg", "route-66.jpg", "route.jpg", "orphan.jpg"].map((n) => used(`2026/01/01/${n}`))).toEqual([true, true, true, true, false]);
   });
+
+  it("finds attached files in links, HTML and shortcodes, and counts only the file itself", () => {
+    const text = `[Slides](/img/files/2026/10/slides.pdf "Slides") <a href="https://media.example.com/files/2026/10/Programme.PDF">P</a> {{< button href="/img/files/2025/x.pdf?dl=1" >}}`;
+    expect(imagesIn(text, site)).toEqual(["files/2026/10/slides.pdf", "files/2026/10/Programme.PDF", "files/2025/x.pdf"]);
+    const index = buildIndex(
+      {
+        data: {
+          repository: {
+            ref: { target: { oid: "c".repeat(40) } },
+            posts: { entries: [file("p.md", "---\ntitle: P\n---\n[R](/img/files/2026/10/report-2024.pdf) ![](/img/files/2026/10/photo.jpg)")] },
+            pages: { entries: [] },
+            drafts: null,
+            archive: null,
+            bin: null,
+          },
+        },
+      },
+      site,
+    );
+    const used = mediaUsage(index);
+    // report.pdf isn't a variant of anything, and photo.pdf isn't photo.jpg: both are orphaned.
+    expect(["report-2024.pdf", "report.pdf", "photo.pdf", "photo.jpg"].map((n) => used(`files/2026/10/${n}`))).toEqual([true, false, false, true]);
+  });
 });
 
 describe("content folder", () => {

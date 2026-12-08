@@ -11,6 +11,7 @@ import { type DraftKind, hrefFor, linkHandler, navigate, type Section, useRoute 
 import { ulid } from "../../shared/ulid";
 import { ContentList } from "./ContentList";
 import { DraftsList } from "./DraftsList";
+import { FileLibrary } from "./FileLibrary";
 import { MediaLibrary } from "./MediaLibrary";
 import { MyPosts } from "./MyPosts";
 import { UsersList } from "./UsersList";
@@ -87,10 +88,12 @@ function useSidebarCollapsed(): [boolean, () => void] {
   return [collapsed, toggle];
 }
 
-/** Media, with which photos are used brought up to date on opening it. */
+/** Media, with which photos and files are used brought up to date on opening it. */
 function MediaSection(props: { me: Me }) {
   const { site, content } = useContent(props.me);
   const used = useMemo(() => (content ? mediaUsage(content) : null), [content]);
+  /** Photos, or the attached files (only on a site that accepts files). */
+  const [kind, setKind] = useState<"photos" | "files">("photos");
   if (!site) {
     return (
       <div class="empty-state" role="status">
@@ -98,10 +101,21 @@ function MediaSection(props: { me: Me }) {
       </div>
     );
   }
+  const files = !!site.files?.acceptedTypes.length;
+  const showFiles = files && kind === "files";
   return (
     <>
-      <p class="secondary list-note">{t("media.addFromPost")}</p>
-      <MediaLibrary site={site} used={used} manage />
+      {files && (
+        <div class="media-kind segmented" role="radiogroup" aria-label={t("media.kind")}>
+          {(["photos", "files"] as const).map((k) => (
+            <button type="button" role="radio" aria-checked={kind === k} class={kind === k ? "selected" : ""} onClick={() => setKind(k)}>
+              {t(`media.kind.${k}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      <p class="secondary list-note">{t(showFiles ? "media.addFilesFromPost" : "media.addFromPost")}</p>
+      {showFiles ? <FileLibrary site={site} used={used} manage /> : <MediaLibrary site={site} used={used} manage />}
     </>
   );
 }

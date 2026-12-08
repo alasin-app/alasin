@@ -4,7 +4,7 @@
 // every Markdown file of the content (or posts and pages), drafts, archive and
 // Bin folders, with what the lists and the search need. Other files of the
 // content folder (the home page, other sections) only count for which images
-// are used. Where a file is decides its state:
+// and attached files are used. Where a file is decides its state:
 //
 //   <posts_dir>/…, <pages_dir>/…        published
 //   <drafts>/posts/…, <drafts>/pages/…  draft
@@ -14,6 +14,7 @@
 // No browser dependencies, so tests can import it.
 
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
+import { ATTACHMENT, FILE_EXTENSION_PATTERN } from "../../shared/file-types";
 import { DRAFT_PARENT } from "../../shared/publish";
 import type { SiteSettings } from "./site-types";
 
@@ -50,14 +51,14 @@ export interface ContentItem {
 }
 
 /** Changes when the index gains fields, so older kept copies are read again. */
-export const INDEX_VERSION = 7;
+export const INDEX_VERSION = 8;
 
 export interface ContentIndex {
   version?: number;
   /** Head commit of the branch the index was read from. */
   commit: string;
   items: ContentItem[];
-  /** The published images (MEDIA keys) each file refers to, section pages included; files with none are left out. */
+  /** The published images and attached files (MEDIA keys) each file refers to, section pages included; files with none are left out. */
   media?: Record<string, string[]>;
   /** The settings the items were read with (see `settingsKey`). */
   settings?: string;
@@ -122,13 +123,17 @@ const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : typeof v === "s
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The MEDIA keys a file refers to: anything after the content prefix or the public URL that looks like an image. */
+/**
+ * The MEDIA keys a file refers to: anything after the content prefix or the
+ * public URL that looks like an image or an attached file, wherever it is
+ * (`![](…)`, `[…](…)`, `<a href>`, front matter, shortcodes).
+ */
 export function imagesIn(text: string, site: Pick<SiteSettings, "media">): string[] {
   const { contentPrefix, publicUrl } = site.media;
   const starts = [...new Set([contentPrefix, publicUrl].filter(Boolean))].map(escape).join("|");
   if (!starts) return [];
   const keys = new Set<string>();
-  for (const m of text.matchAll(new RegExp(`(?:${starts})([^\\s"'()<>\\]]+?\\.(?:jpe?g|png|webp|gif|avif))(?![A-Za-z0-9])`, "gi"))) {
+  for (const m of text.matchAll(new RegExp(`(?:${starts})([^\\s"'()<>\\]]+?\\.(?:jpe?g|png|webp|gif|avif|${FILE_EXTENSION_PATTERN}))(?![A-Za-z0-9])`, "gi"))) {
     let key = m[1]!;
     try {
       key = decodeURI(key);
@@ -248,19 +253,25 @@ export function valueCounts(items: ContentItem[], pick: (i: ContentItem) => stri
 const stemOf = (key: string) => key.replace(/\.[A-Za-z0-9]+$/, "");
 
 /**
- * Whether an image is used by any post or page (any state, the Bin included,
+ * Whether an image or attached file is used by any post or page (any state, the Bin included,
  * since those can come back) or any other file of the content folder, such as
  * the home page. A reference to one of its size variants counts;
  * when unsure (a name that ends in a number), it counts as used.
  */
 export function mediaUsage(index: ContentIndex): (key: string) => boolean {
   const stems = new Set<string>();
+  /** Attached files have no variants: only the key itself. */
+  const files = new Set<string>();
   for (const keys of Object.values(index.media ?? {})) {
     for (const key of keys) {
+      if (ATTACHMENT.test(key)) {
+        files.add(key);
+        continue;
+      }
       const stem = stemOf(key);
       stems.add(stem);
       stems.add(stem.replace(/-\d{2,5}$/, ""));
     }
   }
-  return (key) => stems.has(stemOf(key));
+  return (key) => (ATTACHMENT.test(key) ? files.has(key) : stems.has(stemOf(key)));
 }

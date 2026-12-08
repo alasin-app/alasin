@@ -2134,8 +2134,19 @@ select.row-input {
   margin-top: 12px;
 }
 
-.bin-photos {
+.bin-photos,
+.bin-files {
   margin-top: 20px;
+}
+
+/* Media: Photos or Files. */
+.media-kind {
+  margin: 8px var(--gutter-right) 0 var(--gutter);
+}
+
+.row-icon {
+  flex: none;
+  color: var(--secondary-label);
 }
 
 .media-year {

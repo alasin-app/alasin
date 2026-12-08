@@ -9,11 +9,14 @@
 //   GET /api/media/files?prefix=&cursor=   images in a folder, up to 1000 per page
 //   GET /api/media/year?prefix=2026/   a year's images by month (keys only, variants grouped),
 //                                      so every month can show its count before it's opened
+//   GET /api/media/attachments?cursor=   attached files (PDFs) under `[files] path_pattern`'s
+//                                      folder, up to 1000 keys listed per page, kept apart from images
 //
-// Prefixes are limited to `[media] browse_prefixes`.
+// Image prefixes are limited to `[media] browse_prefixes`, files to their own folder.
 
 import { Hono } from "hono";
 import type { AlasinConfig } from "../../shared/config/schema";
+import { ATTACHMENT, filesRoot } from "../../shared/file-types";
 import { groupImages, type LibraryImage } from "../../shared/media-library";
 import type { AppEnv } from "../app";
 
@@ -26,6 +29,9 @@ export const inside = (config: AlasinConfig, key: string) => config.media.browse
 
 /** On the way to one of them (or inside one): folders that may be listed. */
 const towards = (config: AlasinConfig, prefix: string) => inside(config, prefix) || config.media.browse_prefixes.some((p) => p.startsWith(prefix));
+
+/** A published attached file Media may list and move to the Bin: under the files folder. */
+export const attachmentKey = (config: AlasinConfig, key: string) => safe(key) && ATTACHMENT.test(key) && key.startsWith(filesRoot(config.files.path_pattern));
 
 export const library = new Hono<AppEnv>();
 
@@ -73,4 +79,13 @@ library.get("/year", async (c) => {
     if (month) (months[`${prefix}${month}/`] ??= []).push(img);
   }
   return c.json({ prefix, months });
+});
+
+library.get("/attachments", async (c) => {
+  const config = c.get("config");
+  const cursor = c.req.query("cursor") || undefined;
+  const prefix = filesRoot(config.files.path_pattern);
+  const page = await c.var.media.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+  const files = page.objects.filter((o) => attachmentKey(config, o.key)).map((o) => ({ key: o.key, size: o.size, uploaded: o.uploaded.toISOString() }));
+  return c.json({ prefix, files, cursor: page.truncated ? page.cursor : null });
 });

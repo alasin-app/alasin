@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 // The Bin: deleted drafts, posts and pages, newest deletion first, each with
-// what it was and who deleted it when, and below them deleted photos. Recover
+// what it was and who deleted it when, and below them deleted photos and files. Recover
 // puts one back where it was (a post or page under a new name if something new
 // is there); Delete permanently and Empty Bin remove them for good — the only
 // way Alasin deletes from the repository or deletes published photos.
 
+import { FileText } from "lucide-preact";
 import { useState } from "preact/hooks";
 import { api, ApiError, type Me } from "../lib/api";
 import type { ContentItem } from "../lib/content-index";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
 import { useLastUpdated } from "../lib/last-updated";
+import { fileSize } from "../lib/file-links";
 import { binImageUrl, type BinImage, useMediaBin } from "../lib/media-bin";
 import { navigate } from "../lib/router";
 import { useContent } from "../lib/use-content";
@@ -33,6 +35,8 @@ export function BinList(props: { me: Me }) {
   const { site, content, error, refresh } = useContent(props.me);
   const photos = useMediaBin();
   const images = [...(photos.images ?? [])].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  const binPhotos = images.filter((i) => !i.file);
+  const binFiles = images.filter((i) => i.file);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,16 +141,34 @@ export function BinList(props: { me: Me }) {
           })}
         </ul>
       )}
-      {images.length > 0 && (
+      {binPhotos.length > 0 && (
         <section class="bin-photos">
           <h2 class="list-title">{t("bin.photos")}</h2>
           <div class="image-grid">
-            {images.map((image) => (
+            {binPhotos.map((image) => (
               <button type="button" class="image-choice" disabled={busy} aria-label={fileName(image.key)} title={[fileName(image.key), deletedLine(image)].filter(Boolean).join(" · ")} onClick={() => setAsk({ kind: "image", image })}>
                 <img src={binImageUrl(image.thumb)} alt="" loading="lazy" decoding="async" />
               </button>
             ))}
           </div>
+        </section>
+      )}
+      {binFiles.length > 0 && (
+        <section class="bin-files">
+          <h2 class="list-title">{t("bin.files")}</h2>
+          <ul class="grouped-list">
+            {binFiles.map((f) => (
+              <li>
+                <button type="button" class="row row-button-left" disabled={busy} onClick={() => setAsk({ kind: "image", image: f })}>
+                  <FileText class="row-icon" size={20} aria-hidden="true" />
+                  <span class="row-label">
+                    {fileName(f.key)}
+                    <span class="row-subtitle">{[fileSize(f.file!.size, getLanguage()), deletedLine(f)].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {photos.failed && <p class="secondary list-note">{t("bin.photosFailed")}</p>}
@@ -173,6 +195,7 @@ export function BinList(props: { me: Me }) {
         actions={
           ask?.kind === "image"
             ? [
+                ...(ask.image.file ? [{ label: t("bin.openFile"), onSelect: () => void window.open(binImageUrl(ask.image.key), "_blank", "noopener") }] : []),
                 { label: t("bin.recover"), onSelect: () => void recoverImage(ask.image) },
                 { label: t("bin.deleteForever"), destructive: true, onSelect: () => setAsk({ kind: "purge", items: [], images: [ask.image] }) },
               ]

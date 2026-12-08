@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The images in the Bin (GET /api/media-bin), shared by the Bin list and the
-// sidebar's count. Read when first needed and again after each change.
+// The images and attached files in the Bin (GET /api/media-bin), shared by the
+// Bin list and the sidebar's count. Read when first needed and again after each change.
 
 import { useEffect, useState } from "preact/hooks";
 import { api } from "./api";
@@ -14,6 +14,8 @@ export interface BinImage {
   deletedBy: string;
   /** ISO time, "" if unknown. */
   deletedAt: string;
+  /** An attached file (no thumbnail: `thumb` is the file itself), with its size in bytes. */
+  file?: { size: number };
 }
 
 /** A thumbnail or the image itself, from the private bucket. */
@@ -27,10 +29,10 @@ const notify = () => listeners.forEach((l) => l());
 
 /** Reads the list again. */
 export function refreshMediaBin(): Promise<void> {
-  loading ??= api<{ images: BinImage[] }>("/api/media-bin")
+  loading ??= api<{ images: BinImage[]; files?: { key: string; size: number; deletedBy: string; deletedAt: string }[] }>("/api/media-bin")
     .then(
       (r) => {
-        images = r.images;
+        images = [...r.images, ...(r.files ?? []).map(({ size, ...f }) => ({ ...f, thumb: f.key, file: { size } }))];
         failed = false;
       },
       () => {
