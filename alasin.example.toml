@@ -109,7 +109,7 @@ post_url = "/{yyyy}/{mm}/{dd}/{slug}/"
 # Writers can leave a page out ("Show in menu"). Needs {parent} in
 # page_filename and a theme with nested menus; run `npm run menu-entries` once
 # to give existing pages their entries. Type: string. Optional.
-# page_menu = "main"
+# Example: page_menu = "main" (with page_filename = "{parent}/{slug}.md").
 
 # The weight of new entries in page_menu. Type: integer. Default: 40.
 # page_menu_weight = 40
