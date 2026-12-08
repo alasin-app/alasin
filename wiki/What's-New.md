@@ -1,5 +1,13 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.13.0 (8 December 2026)
+
+- **One build per publish.** Publishing a draft with changes not saved yet no longer saves it first, so the site is built once, not twice.
+- **A new look for new sites.** Sites made with `create-site` get the Blowfish theme. Its menu opens to show the pages under a page, on a phone too. It also has light and dark modes, and search. Existing sites keep their theme.
+- **The menu follows the pages.** On sites that turn it on, every page gets its place in the site's menu, under the page it's under. *Show in menu* leaves a page, and the pages under it, out of the menu.
+- **Pages as a tree.** *Pages* shows the pages under a page below it, and a draft below the page it's going under.
+- **Pages under pages.** On sites that turn it on, a page can be put under another page, and moved under a different one. A page takes the pages under it along when its address changes or it moves, and old links to them keep working.
+
 ## 1.12.2 (4 December 2026)
 
 - **Newly created sites install a safer Hugo installer.** The site skeleton no longer pulls in a `tar` version with known security issues. Existing sites can add `"overrides": { "tar": "^8.1.2" }` to their `package.json`.
