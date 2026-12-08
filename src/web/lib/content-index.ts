@@ -14,6 +14,7 @@
 // No browser dependencies, so tests can import it.
 
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
+import { DRAFT_PARENT } from "../../shared/publish";
 import type { SiteSettings } from "./site-types";
 
 export type ItemKind = "post" | "page";
@@ -42,12 +43,14 @@ export interface ContentItem {
   authorId?: string;
   /** Draft ID of drafts saved by Alasin. */
   draftId?: string;
+  /** A draft page's parent folder (`draftParent`), if it is to go under a page. */
+  draftParent?: string;
   /** The text without front matter, Markdown, shortcodes and HTML, for searching. */
   text: string;
 }
 
 /** Changes when the index gains fields, so older kept copies are read again. */
-export const INDEX_VERSION = 6;
+export const INDEX_VERSION = 7;
 
 export interface ContentIndex {
   version?: number;
@@ -159,6 +162,7 @@ function item(path: string, sha: string, text: string, site: IndexSettings, bin:
   const name = origin.split("/").pop()!.replace(/\.md$/, "");
   const fallback = name === "index" ? origin.split("/").slice(-2, -1)[0]! : name;
   const draftId = fields.get("draftId");
+  const draftParent = str(fields.get(DRAFT_PARENT)).trim().replace(/^\/+|\/+$/g, "");
   const authorId = str(fields.get(site.authorIdField)).trim();
   return {
     path,
@@ -175,6 +179,7 @@ function item(path: string, sha: string, text: string, site: IndexSettings, bin:
     author: str(fields.get(site.authorField)).trim(),
     ...(authorId ? { authorId } : {}),
     ...(typeof draftId === "string" ? { draftId } : {}),
+    ...(draftParent && what.kind === "page" ? { draftParent } : {}),
     text: plainText(split ? split.body : text),
   };
 }

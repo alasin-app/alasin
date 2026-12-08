@@ -152,4 +152,10 @@ describe("authors in the index", () => {
     expect(itemFromFile("content/posts/t.md", "s", text, site)).toMatchObject({ author: "Jane", authorId: "jane-doe" });
     expect(itemFromFile("content/posts/t.md", "s", text.replace('author_id: "jane-doe"\n', ""), site)).not.toHaveProperty("authorId");
   });
+
+  it("keeps the page a draft is to go under", () => {
+    const text = `---\ntitle: "Food"\ndraftParent: "event2026"\n---\n`;
+    expect(itemFromFile("drafts/pages/01JABCDEFGHJKMNPQRSTVWXYZ0.md", "s", text, site)).toMatchObject({ draftParent: "event2026" });
+    expect(itemFromFile("drafts/posts/01JABCDEFGHJKMNPQRSTVWXYZ0.md", "s", text, site)).not.toHaveProperty("draftParent");
+  });
 });
