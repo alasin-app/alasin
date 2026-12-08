@@ -153,6 +153,35 @@ describe("publish", () => {
     expect((await publish(id, { sha }, "page")).status).toBe(404);
   });
 
+  it("publishes a page under the parent page chosen for it", async () => {
+    const config = parseConfig({ ...testConfig, site: { ...testConfig.site, page_filename: "{parent}/{slug}.md", page_url: "/{parent}/{slug}/" } });
+    const run = (id: string, sha: string) => call(`/api/drafts/page/${id}/publish`, mutating(cookie, { sha }), { ALASIN_CONFIG_JSON: JSON.stringify(config) });
+    await gh.repo.write("content/pages/event2026.md", `---\ntitle: "Event"\n---\n`);
+
+    const id = ulid();
+    const sha = await saveDraft(id, draft(id, "Program.", `draftParent: "event2026"\n`), "page");
+    const res = await run(id, sha);
+    expect(await res.json()).toMatchObject({ path: "content/pages/event2026/summer-trip.md" });
+    const published = gh.repo.files().get("content/pages/event2026/summer-trip.md")!;
+    expect(published).toContain('url: "/event2026/summer-trip/"');
+    expect(published).not.toContain("draftParent");
+
+    // A top-level page: no parent, no doubled slash.
+    const top = ulid();
+    const res2 = await run(top, await saveDraft(top, draft(top, "Hi.").replace('slug: "summer-trip"', 'slug: "about"'), "page"));
+    expect(await res2.json()).toMatchObject({ path: "content/pages/about.md" });
+    expect(gh.repo.files().get("content/pages/about.md")).toContain('url: "/about/"');
+
+    // Not the parent's own address, and not an unreadable parent.
+    const same = ulid();
+    const res3 = await run(same, await saveDraft(same, draft(same, "X.", `draftParent: "summer-trip"\n`), "page"));
+    expect(res3.status).toBe(409);
+    const bad = ulid();
+    const res4 = await run(bad, await saveDraft(bad, draft(bad, "X.", `draftParent: "../secrets"\n`), "page"));
+    expect(res4.status).toBe(422);
+    expect(gh.repo.files().has(`drafts/pages/${bad}.md`)).toBe(true);
+  });
+
   it("sets lastmod, and url when a pattern is configured, keeping the front matter as written", async () => {
     const id = ulid();
     const sha = await saveDraft(id, draft(id, "Text."));

@@ -11,6 +11,7 @@ import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
 import type { Category } from "../../shared/categories";
 import { contentRoot } from "../../shared/content-root";
+import { usesParent } from "../../shared/page-parent";
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import type { AppEnv } from "../app";
 import { members } from "../lib/access";
@@ -94,6 +95,8 @@ site.get("/", async (c) => {
     categories,
     /** Whether categories can be added and deleted in the app (term pages only). */
     categoriesEditable: config.categories.storage === "term-pages",
+    /** Whether new pages can go under a parent page (`{parent}` in `page_filename`). */
+    pageParents: usesParent(config.site.page_filename),
     gallery: { shortcode: config.editor.gallery_shortcode, paired: config.editor.gallery_paired },
     locks: { heartbeatSeconds: config.editor.lock_heartbeat_seconds, expirySeconds: config.editor.lock_expiry_seconds },
     media: {

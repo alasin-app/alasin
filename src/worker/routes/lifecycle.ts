@@ -16,13 +16,15 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
-import { draftInfo, maintainedFields, parseDay, withFields } from "../../shared/publish";
+import { pageParentOf, usesParent } from "../../shared/page-parent";
+import { DRAFT_PARENT, draftInfo, maintainedFields, parseDay, withFields } from "../../shared/publish";
 import { ulid } from "../../shared/ulid";
 import type { AppEnv } from "../app";
 import { ConflictError, Repo } from "../lib/repo";
 import { getUserToken } from "../session";
 import { draftPath } from "./drafts";
 import { lockedBy } from "../lib/lock-check";
+import { refuseWithSubpages } from "../lib/page-tree";
 
 const ACTIONS = ["unpublish", "archive", "republish"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -86,6 +88,10 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
   if (file.sha !== sha) return c.json({ error: "conflict", message: "This was changed somewhere else. Reload it to see the latest version." }, 409);
   const info = draftInfo(file.content);
   if (!info) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
+  if (action !== "republish") {
+    const refused = await refuseWithSubpages(c, repo, path);
+    if (refused) return refused;
+  }
   const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
 
   let target: string;
@@ -95,7 +101,12 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
     case "unpublish":
       draftId = ulid();
       target = draftPath(config, kind, draftId);
-      content = withFields(file.content, [["draft", undefined], ["draftId", draftId]]);
+      content = withFields(file.content, [
+        ["draft", undefined],
+        ["draftId", draftId],
+        // A page under a parent page goes back under it when it's published again.
+        ...(kind === "page" && usesParent(config.site.page_filename) ? ([[DRAFT_PARENT, pageParentOf(config.site.pages_dir, path) || undefined]] as [string, unknown][]) : []),
+      ]);
       break;
     case "archive":
       target = `${config.archive.dir}/${path}`;

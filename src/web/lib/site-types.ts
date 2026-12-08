@@ -17,6 +17,8 @@ export interface SiteSettings {
   users: { login: string; id: number; name: string | null }[];
   categories: Category[];
   categoriesEditable: boolean;
+  /** Whether new pages can go under a parent page (`{parent}` in `[site] page_filename`). */
+  pageParents?: boolean;
   gallery: { shortcode: string; paired: boolean };
   /** Edit lock timing (`[editor]`). */
   locks: { heartbeatSeconds: number; expirySeconds: number };

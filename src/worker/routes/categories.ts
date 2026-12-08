@@ -23,6 +23,7 @@ import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import { joinFile, parseFields, setFields, slugify, splitFrontMatter, stringifyFields } from "../../shared/frontmatter";
 import { isCategory } from "../../shared/categories";
+import { aliasesAfter } from "../../shared/publish";
 import { isUlid } from "../../shared/ulid";
 import type { AppEnv } from "../app";
 import { lockedBy } from "../lib/lock-check";
@@ -269,9 +270,7 @@ categories.post("/update", async (c) => {
       const newAddress = newUrl || `/${taxonomy}/${s}/`;
       if (newUrl !== oldUrl) updates.push(["url", newUrl]);
       if (newAddress !== oldAddress) {
-        const had = fields.get("aliases");
-        const aliases = (Array.isArray(had) ? had.map(String) : []).filter((a) => a !== newAddress);
-        updates.push(["aliases", aliases.includes(oldAddress) ? aliases : [...aliases, oldAddress]]);
+        updates.push(["aliases", aliasesAfter(fields.get("aliases"), oldAddress, newAddress)]);
       }
     }
     const content = updates.length ? joinFile(split.format, setFields(split.format, split.raw, updates), split.body) : file.content;

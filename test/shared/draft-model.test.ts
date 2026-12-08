@@ -32,6 +32,20 @@ describe("draft model", () => {
     expect(changed).toContain(`draftId: "${ID}"`);
   });
 
+  it("keeps a draft page's parent in the draft only", () => {
+    const doc = newDraft(ID, site, new Date("2026-10-15T11:05:30Z"));
+    doc.form.parent = "event2026";
+    const out = serializeDraft(doc, site);
+    expect(out).toContain('draftParent: "event2026"');
+    expect(parseDraft(out, site)!.form.parent).toBe("event2026");
+    // Back to the top level: the key goes.
+    const again = parseDraft(out, site)!;
+    expect(serializeDraft({ ...again, form: { ...again.form, parent: "" } }, site)).not.toContain("draftParent");
+    // A published file never gets one.
+    const published = parseDraft(`---\ntitle: "P"\n---\n\nText\n`, site)!;
+    expect(serializeDraft({ ...published, form: { ...published.form, title: "Q", parent: "event2026" } }, site, { draft: false })).not.toContain("draftParent");
+  });
+
   it("creates new drafts with a UTC date and the author, without a draft key (the folder makes it a draft)", () => {
     const doc = newDraft(ID, site, new Date("2026-10-15T11:05:30Z"));
     doc.form.title = "Hello";
