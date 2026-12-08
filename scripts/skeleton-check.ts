@@ -6,7 +6,7 @@
 // up: a copy with the placeholders filled, plus test content using every
 // Alasin feature (test/fixtures/site-check/), built with the Hugo version the
 // skeleton pins. Then checks that covers, images, galleries, YouTube,
-// categories and sub-pages came out right. A second build uses the dev site's
+// categories, sub-pages and the nested menu came out right. A second build uses the dev site's
 // sample content (templates/sample/) instead. Needs Go (Hugo modules) and
 // network access for the theme. Run in CI, so a theme or Hugo update that
 // breaks the skeleton is caught.
@@ -64,21 +64,40 @@ try {
   console.log(log.trim());
 
   const page = (path: string) => (existsSync(join(dir, "public", path)) ? readFileSync(join(dir, "public", path), "utf8") : "");
-  // The main menu in a built page's header.
-  const menu = (html: string) => /<ul id="?menu"?[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
+  // The main menu in a built page's header (Blowfish's desktop menu): its entries' links, and a
+  // dropdown's (`nested-menu`) as "parent > child".
+  const menu = (html: string) => {
+    const nav = /<div class="?hidden md:flex"?>\s*<nav[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+    const href = (h: string) => [...h.matchAll(/href="?([^"\s>]+)/g)].map((m) => m[1]!);
+    const out: string[] = [];
+    for (const part of nav.split(/<div class="?nested-menu"?>/)) {
+      // A dropdown: its own link, then its entries up to the end of its box (three closing divs).
+      const [top, after = ""] = part.split(/class="?menuhide"?/);
+      const end = /<\/div>\s*<\/div>\s*<\/div>/.exec(after);
+      const sub = end ? after.slice(0, end.index) : after;
+      const parent = href(top!).at(-1);
+      out.push(...href(top!), ...href(sub).map((h) => `${parent} > ${h}`), ...(end ? href(after.slice(end.index)) : []));
+    }
+    return out;
+  };
+  // The site's CSS (one bundle), for the gallery's rules.
+  const css = () => readdirSync(join(dir, "public", "css")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(dir, "public", "css", f), "utf8")).join("\n");
   const post = page("posts/first-trip/index.html");
   expect(!!page("index.html"), "home page");
-  expect(post.includes("entry-cover") && post.includes("src=https://media.example.com/2026/10/01/cover.jpg"), "cover from the image field, at the media URL");
+  expect(post.includes("src=https://media.example.com/2026/10/01/cover.jpg"), "cover from the image field, at the media URL");
   expect(page("posts/index.html").includes("https://media.example.com/2026/10/01/cover.jpg"), "cover in the post list");
+  expect(page("index.html").includes("https://media.example.com/2026/10/01/cover.jpg"), "cover in the home page's recent posts");
   expect(post.includes("src=https://media.example.com/2026/10/01/lake.jpg"), "inline image at the media URL");
   expect(post.includes("<figcaption>The forest at dawn</figcaption>"), "image title as caption");
   expect((post.match(/alasin-gallery-item/g) ?? []).length === 3, "gallery of three linked thumbnails");
+  expect(css().includes(".alasin-gallery{"), "gallery CSS in the site's CSS");
   expect(post.includes("href=https://other.example.com/c.jpg"), "image from elsewhere left as it is");
   expect(/youtube(-nocookie)?\.com\/embed\/aqz-KE-bpKQ/.test(post), "YouTube embed");
   expect(post.includes("Jane Doe"), "author");
   expect(!!page("categories/travel/index.html") && !!page("tags/gallery/index.html"), "category and tag pages");
   expect(page("pages/about/index.html").includes("Team") && !!page("pages/about/team/index.html"), "page with a sub-page");
-  expect(menu(page("index.html")).includes("/pages/about/") && !menu(page("index.html")).includes("/pages/about/team/"), "top-level page in the menu, its sub-page not");
+  const siteMenu = menu(page("index.html"));
+  expect(["/posts/", "/categories/", "/tags/", "/pages/about/", "/pages/about/ > /pages/about/team/"].every((e) => siteMenu.includes(e)), `menu with the sub-page under its page: ${siteMenu.join(", ")}`);
   expect(!existsSync(join(dir, "public", "drafts")) && !existsSync(join(dir, "public", "bin")), "drafts and Bin not built");
 
   // The dev site's sample content, filled in as create-site will.
@@ -105,15 +124,18 @@ try {
   expect(!!page("pages/about/team/index.html") && !!page("pages/about/history/index.html"), "sample: page with two sub-pages");
   expect(page("pages/credits/index.html").includes("apple-blossoms.jpg"), "sample: credits page");
   const sampleMenu = menu(page("index.html"));
-  expect(sampleMenu.includes("/pages/about/") && sampleMenu.includes("/pages/credits/") && !sampleMenu.includes("/pages/about/team/"), "sample: About and Credits in the menu, sub-pages not");
+  expect(
+    ["/pages/about/", "/pages/about/ > /pages/about/team/", "/pages/about/ > /pages/about/history/", "/pages/credits/"].every((e) => sampleMenu.includes(e)) && !sampleMenu.includes("/pages/about/team/"),
+    `sample: About with Team and History under it, and Credits, in the menu: ${sampleMenu.join(", ")}`,
+  );
   expect(!!page("categories/forests/index.html") && !!page("categories/coast/index.html"), "sample: category pages");
   expect(!page("posts/shallow-water/index.html") && !page("posts/an-older-trip/index.html") && !page("posts/a-deleted-post/index.html"), "sample: drafts, archive and Bin not on the site");
 
   // A preview build (the dev site): the dev media bucket, root-relative links.
   rmSync(join(dir, "public"), { recursive: true });
   // As scripts/build.sh builds it.
-  run(join(dir, "node_modules", ".bin", "hugo"), ["--gc", "--logLevel", "error", "--baseURL", "/", "--environment", "preview"]);
-  expect(page("posts/dry-valleys/index.html").includes('src="https://pub-0123.r2.dev/2026/09/28/dry-valley.jpg"'), "preview build: photos from the dev media bucket");
+  run(join(dir, "node_modules", ".bin", "hugo"), ["--gc", "--minify", "--logLevel", "error", "--baseURL", "/", "--environment", "preview"]);
+  expect(page("posts/dry-valleys/index.html").includes("src=https://pub-0123.r2.dev/2026/09/28/dry-valley.jpg"), "preview build: photos from the dev media bucket");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

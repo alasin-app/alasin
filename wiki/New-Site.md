@@ -1,4 +1,4 @@
-For when you have no site yet. Steps 1–4 prepare, and step 5 runs `npm run create-site`, which creates everything a site needs: the site repository (a Hugo site on the PaperMod theme), its buckets, the site's Worker built by Cloudflare Workers Builds, and Alasin. It records each step as it's done (so it can be run again after a stop), and never changes anything it didn't make.
+For when you have no site yet. Steps 1–4 prepare, and step 5 runs `npm run create-site`, which creates everything a site needs: the site repository (a Hugo site on the [Blowfish](https://blowfish.page/) theme, with pages under pages and a main menu that follows them: `page_filename = "{parent}/{slug}.md"` and `page_menu = "main"`), its buckets, the site's Worker built by Cloudflare Workers Builds, and Alasin. It records each step as it's done (so it can be run again after a stop), and never changes anything it didn't make.
 
 Do [Before You Start](Before-You-Start.md) first. Expect about 30 minutes.
 

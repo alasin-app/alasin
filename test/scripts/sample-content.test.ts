@@ -2,7 +2,11 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
 import { parseFields, splitFrontMatter } from "../../src/shared/frontmatter";
+import { isMenuHidden, menuChanges, type MenuPages } from "../../src/shared/page-menu";
+import { pageHome } from "../../src/shared/page-parent";
 import { isUlid } from "../../src/shared/ulid";
+import { parseConfig } from "../../src/shared/config/schema";
+import { testConfig } from "../fixtures";
 import { creditsPage, jpegSize, missingVariants, ORPHAN, type SampleFile, sampleUploads } from "../../scripts/lib/sample-content";
 import { fillPlaceholders, unfilled } from "../../scripts/lib/skeleton";
 
@@ -21,6 +25,19 @@ const uploads = sampleUploads(files, { contentPrefix: "/img/", widths: [480, 960
 const values = { SITE_TITLE: "Example", AUTHOR_NAME: "Jane Doe", AUTHOR_ID: "jane-doe", SECOND_AUTHOR_NAME: "John Roe", SECOND_AUTHOR_ID: "john-roe" };
 
 describe("dev sample content", () => {
+  it("has the menu entries Alasin would write, so saving a page doesn't change them", () => {
+    const config = parseConfig({ ...testConfig, site: { ...testConfig.site, pages_dir: "content/pages", page_filename: "{parent}/{slug}.md", page_menu: "main" } });
+    const pages = [...files.filter((f) => f.path.startsWith("content/pages/") && !f.path.endsWith("_index.md")), creditsPage(credits)];
+    const fm = (f: SampleFile) => {
+      const split = splitFrontMatter(f.text)!;
+      return parseFields(split.format, split.raw);
+    };
+    const rel = (f: SampleFile) => f.path.slice("content/pages/".length);
+    const tree: MenuPages = new Map(pages.map((f) => [pageHome(rel(f)), isMenuHidden(fm(f))]));
+    expect(pages.length).toBeGreaterThanOrEqual(4);
+    for (const f of pages) expect([f.path, menuChanges(config, rel(f), fm(f), tree)]).toEqual([f.path, []]);
+  });
+
   it("has every part #251 asks for", () => {
     const at = (prefix: string) => files.filter((f) => f.path.startsWith(prefix));
     expect(at("content/posts/")).toHaveLength(6);
@@ -28,7 +45,7 @@ describe("dev sample content", () => {
     expect(files.some((f) => f.path === "content/posts/trail-map/index.md" && f.text.includes('src="trail-map.svg"'))).toBe(true);
     expect(Object.keys(import.meta.glob("../../templates/sample/repo/content/posts/trail-map/trail-map.svg"))).toHaveLength(1);
     expect(files.some((f) => f.path === "content/_index.md")).toBe(true);
-    expect(at("content/pages/about/").length).toBeGreaterThanOrEqual(3); // a page with sub-pages
+    expect(at("content/pages/about.md").length + at("content/pages/about/").length).toBeGreaterThanOrEqual(3); // a page with sub-pages
     expect(at("drafts/posts/")).toHaveLength(1);
     expect(at("drafts/pages/")).toHaveLength(1);
     expect(at("archive/content/posts/")).toHaveLength(1);

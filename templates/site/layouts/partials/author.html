@@ -1,0 +1,11 @@
+{{- /* The post's author, as Alasin writes it (`author:`, [site] author_field
+  in alasin.toml). Replaces Blowfish's author box, which shows the site's
+  owner from its configuration. */ -}}
+{{- with .Params.author }}
+<div class="flex author">
+  <div class="place-self-center">
+    <div class="text-[0.6rem] uppercase leading-3 text-neutral-500 dark:text-neutral-400">{{ i18n "author.byline_title" | markdownify | emojify }}</div>
+    <div class="font-semibold leading-6 text-neutral-800 dark:text-neutral-300">{{ . }}</div>
+  </div>
+</div>
+{{- end }}

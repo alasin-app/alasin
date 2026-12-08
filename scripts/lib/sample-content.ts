@@ -73,7 +73,7 @@ export function creditsPage(credits: string): SampleFile {
   if (table.length < 3) throw new Error("CREDITS.md has no table");
   return {
     path: "content/pages/credits.md",
-    text: `---\ntitle: "Photo credits"\nslug: "credits"\n---\n\nThe sample photos on this site, with their authors and licences. All come from [Wikimedia Commons](https://commons.wikimedia.org/), resized, with their metadata removed.\n\n${table.join("\n")}\n`,
+    text: `---\ntitle: "Photo credits"\nslug: "credits"\nmenus:\n  main:\n    identifier: "p_credits"\n    weight: 50\n---\n\nThe sample photos on this site, with their authors and licences. All come from [Wikimedia Commons](https://commons.wikimedia.org/), resized, with their metadata removed.\n\n${table.join("\n")}\n`,
   };
 }
 

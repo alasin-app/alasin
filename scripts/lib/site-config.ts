@@ -41,6 +41,9 @@ export function siteConfigFor(
   alasin = setValue(alasin, "[github]", "repo", state.repo);
   alasin = setValue(alasin, "[github]", "branch", base.branch);
   alasin = setValue(alasin, "[site]", "url", base.site);
+  // New sites (the skeleton's theme shows nested menus): pages under pages, each with its menu entry.
+  alasin = setValue(alasin, "[site]", "page_filename", "{parent}/{slug}.md");
+  alasin = setValue(alasin, "[site]", "page_menu", "main");
   alasin = setValue(alasin, "[media]", "public_url", base.media);
   if (base.label) alasin = setValue(alasin, "[ui]", "environment_label", base.label);
   if (prod && dev) {
