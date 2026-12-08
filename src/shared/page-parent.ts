@@ -16,8 +16,8 @@
 /** Whether a page file pattern places pages under their parent (`{parent}`). */
 export const usesParent = (pattern: string | undefined): boolean => !!pattern?.includes("{parent}");
 
-/** The page's own folder, from its path below `pages_dir`. */
-function home(rel: string): string {
+/** The page's own folder, from its path below `pages_dir`: where its subpages go (a bundle's: its folder). */
+export function pageHome(rel: string): string {
   const parts = rel.split("/");
   const file = parts.pop()!;
   const name = file.replace(/\.md$/, "");
@@ -28,7 +28,7 @@ function home(rel: string): string {
 
 /** The parent folder of a page (`{parent}`), "" at the top level. */
 export function pageParent(rel: string): string {
-  const own = home(rel);
+  const own = pageHome(rel);
   const i = own.lastIndexOf("/");
   return i < 0 ? "" : own.slice(0, i);
 }
@@ -44,7 +44,7 @@ export function pageParentOf(pagesDir: string, path: string): string {
  * not as a page.
  */
 export function subpageFolder(rel: string): string | null {
-  return rel === "index.md" || rel.endsWith("/index.md") ? null : home(rel);
+  return rel === "index.md" || rel.endsWith("/index.md") ? null : pageHome(rel);
 }
 
 /** A parent folder as sent by a client or kept in a draft: relative, with no empty, `.` or `..` parts. */
@@ -62,7 +62,7 @@ export function fillParent(pattern: string, parent: string): string {
 
 /** A page's name: its file's, or its folder's for `x/x.md` and a bundle's `x/index.md`. */
 export function pageName(rel: string): string {
-  return home(rel).split("/").pop()!;
+  return pageHome(rel).split("/").pop()!;
 }
 
 /**

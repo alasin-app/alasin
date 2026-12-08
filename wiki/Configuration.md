@@ -31,6 +31,8 @@ The Hugo site and its content layout.
 | `lastmod_field` | string | `"lastmod"` | `"lastmod"` | Front matter field set to the current time whenever a post or page is published or saved. `""` turns it off. |
 | `post_url` | string | — | `"/{yyyy}/{mm}/{dd}/{slug}/"` | If set, the `url` front matter field of published posts follows this pattern, e.g. `/{yyyy}/{mm}/{dd}/{slug}/`. Placeholders: `{slug}`, `{yyyy}`, `{mm}`, `{dd}` (the post date). Set on publishing, and updated when the address or date of a published post is changed. Leave unset if the site uses Hugo's permalinks instead. |
 | `page_url` | string | — | — | Like `post_url`, for pages, e.g. `/{slug}/`. Placeholders: `{slug}`, `{parent}` (the parent page's folder, as in `page_filename`; e.g. `/{parent}/{slug}/`, which gives `/{slug}/` for a top-level page). |
+| `page_menu` | string | — | — | If set, every published page gets an entry in this Hugo menu (e.g. `main`), nested by parent page, kept in its front matter: `identifier` from the page's folder, `parent` the nearest page above it, `weight`. Writers can leave a page out ("Show in menu"). Needs `{parent}` in `page_filename`, and a theme with nested menus. Remove a `cascade` that adds pages to the same menu, and run `npm run menu-entries` once to give existing pages their entries. Leave unset if the site defines its menu in its configuration. |
+| `page_menu_weight` | integer | `40` | — | The `weight` of new entries in `page_menu` (a page's own weight, if it has one, is kept). |
 | `front_matter_format` | one of "yaml", "toml" | `"yaml"` | `"yaml"` | Front matter format for new files. Existing files keep the format they already use. |
 
 ### `[github]`

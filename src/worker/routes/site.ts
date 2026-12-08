@@ -97,6 +97,8 @@ site.get("/", async (c) => {
     categoriesEditable: config.categories.storage === "term-pages",
     /** Whether new pages can go under a parent page (`{parent}` in `page_filename`). */
     pageParents: usesParent(config.site.page_filename),
+    /** Whether pages get menu entries (`page_menu`). */
+    pageMenu: !!config.site.page_menu,
     gallery: { shortcode: config.editor.gallery_shortcode, paired: config.editor.gallery_paired },
     locks: { heartbeatSeconds: config.editor.lock_heartbeat_seconds, expirySeconds: config.editor.lock_expiry_seconds },
     media: {

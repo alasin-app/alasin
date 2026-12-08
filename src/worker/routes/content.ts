@@ -31,9 +31,9 @@ import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { GitHubError } from "../lib/github";
 import { copyDraftImages, MissingImageError } from "../lib/publish-media";
-import { ConflictError, Repo } from "../lib/repo";
+import { ConflictError, type FileChange, Repo } from "../lib/repo";
 import { pageName, pageParent, pageParentOf, placedPage, subpageFolder, usesParent, validParent, within } from "../../shared/page-parent";
-import { followedUrl, pageTreeChanges, parentPageExists } from "../lib/page-tree";
+import { followedUrl, menuAncestors, menuSubtreeChanges, pageTreeChanges, parentPageExists, withMenuEntry } from "../lib/page-tree";
 import { aliasesAfter, contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, replaceImageUrls, withFields } from "../../shared/publish";
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import { isUlid } from "../../shared/ulid";
@@ -319,8 +319,6 @@ content.put("/file", async (c) => {
       ? `${config.site.pages_dir}/${placedPage(rel, parent, slug)}` // event2026/event2026.md: the folder is renamed too
       : contentPath(config, kind, slug, day, parent);
   const repo = await repoFor(c);
-  const tree = parents && target !== path ? await pageTreeChanges(c, repo, path, target) : [];
-  if (tree instanceof Response) return tree;
   const maintained = maintainedFields(config, kind, { slug }, day, { url: updateUrl === true, parent: parents ? pageParentOf(config.site.pages_dir, target) : "" });
   // A page that moves (with what is under it) keeps its old address as an alias, as they do.
   const oldUrl = fields?.get("url");
@@ -328,12 +326,22 @@ content.put("/file", async (c) => {
   if (target !== path && typeof oldUrl === "string" && typeof newUrl === "string" && oldUrl !== newUrl) {
     maintained.push(["aliases", aliasesAfter(fields!.get("aliases"), oldUrl, newUrl)]);
   }
-  const text = withFields(replaceImageUrls(parsed.data.content, urls), maintained);
+  let text = withFields(replaceImageUrls(parsed.data.content, urls), maintained);
+  // Its menu entry (`[site] page_menu`), and those of the pages under it, which follow it in and out of the menu.
+  let below: FileChange[] = [];
+  if (parents && config.site.page_menu) {
+    const above = await menuAncestors(repo, config, target.slice(config.site.pages_dir.length + 1));
+    text = withMenuEntry(config, target.slice(config.site.pages_dir.length + 1), text, above);
+    if (target === path) below = await menuSubtreeChanges(repo, config, path, text, above);
+  }
+  const moved = parents && target !== path ? await pageTreeChanges(c, repo, path, target, text) : [];
+  if (moved instanceof Response) return moved;
+  const tree = [...moved, ...below];
   const title = (info.title || path).replace(/\s+/g, " ");
   try {
     const result = await repo.commit(
       target === path
-        ? [{ path, content: text, expectedSha: sha }]
+        ? [{ path, content: text, expectedSha: sha }, ...tree]
         : [
             { path: target, content: text, expectedSha: null },
             { path, content: null, expectedSha: sha },
@@ -416,10 +424,11 @@ content.post("/move", async (c) => {
   if (!(await parentPageExists(repo, pagesDir, parent))) return c.json({ error: "not_found", message: "The page to move it under no longer exists." }, 404);
 
   const target = `${pagesDir}/${placedPage(rel, parent, name)}`;
-  const tree = await pageTreeChanges(c, repo, path, target);
-  if (tree instanceof Response) return tree;
   const day = parseDay(info.date) ?? parseDay(new Date().toISOString())!;
-  const text = followedUrl(config, withFields(file.content, maintainedFields(config, "page", info, day, { url: false })), path, target);
+  let text = followedUrl(config, withFields(file.content, maintainedFields(config, "page", info, day, { url: false })), path, target);
+  if (config.site.page_menu) text = withMenuEntry(config, target.slice(pagesDir.length + 1), text, await menuAncestors(repo, config, target.slice(pagesDir.length + 1)));
+  const tree = await pageTreeChanges(c, repo, path, target, text);
+  if (tree instanceof Response) return tree;
   const title = (info.title || path).replace(/\s+/g, " ");
   try {
     const result = await repo.commit(
