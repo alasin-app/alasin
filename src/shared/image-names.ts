@@ -8,8 +8,8 @@
 
 const MAX_BASE_LENGTH = 80;
 
-/** Turns an uploaded file name into a safe base name without extension. */
-export function baseNameFromUpload(originalName: string): string {
+/** Turns an uploaded file name into a safe base name without extension; `fallback` if nothing is left. */
+export function baseNameFromUpload(originalName: string, fallback = "image"): string {
   const file = originalName.split(/[\\/]/).pop() ?? "";
   const dot = file.lastIndexOf(".");
   const stem = dot > 0 ? file.slice(0, dot) : file;
@@ -25,7 +25,7 @@ export function baseNameFromUpload(originalName: string): string {
     .replace(/^[-_]+|[-_]+$/g, "")
     .slice(0, MAX_BASE_LENGTH)
     .replace(/[-_]+$/g, "");
-  return safe || "image";
+  return safe || fallback;
 }
 
 /** File extension for a detected image type. */

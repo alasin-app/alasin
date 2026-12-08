@@ -30,7 +30,7 @@ import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { GitHubError } from "../lib/github";
-import { copyDraftImages, MissingImageError } from "../lib/publish-media";
+import { copyDraftImages, mediaSettings, MissingImageError } from "../lib/publish-media";
 import { ConflictError, type FileChange, Repo } from "../lib/repo";
 import { pageName, pageParent, pageParentOf, placedPage, subpageFolder, usesParent, validParent, within } from "../../shared/page-parent";
 import { followedUrl, menuAncestors, menuSubtreeChanges, pageTreeChanges, parentPageExists, withMenuEntry } from "../lib/page-tree";
@@ -288,14 +288,10 @@ content.put("/file", async (c) => {
   const refs = draftImageRefs(parsed.data.content);
   let urls: Map<string, string>;
   try {
-    urls = await copyDraftImages(c.var.drafts, c.var.media, refs, day, {
-      pathPattern: config.media.path_pattern,
-      contentPrefix: config.media.content_prefix,
-      cacheControl: config.media.cache_control,
-    });
+    urls = await copyDraftImages(c.var.drafts, c.var.media, refs, day, mediaSettings(config));
   } catch (err) {
     if (err instanceof MissingImageError) {
-      return c.json({ error: "missing_image", message: `An image in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
+      return c.json({ error: "missing_image", message: `An image or file in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
     }
     throw err;
   }

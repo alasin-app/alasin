@@ -134,3 +134,4 @@ If a new domain says *This site can't be reached* (`DNS_PROBE_FINISHED_NXDOMAIN`
 - **Run it again** any time with `npm run create-site -- --site <site>`: it asks nothing already answered and continues where a stopped run left off.
 - **Update Alasin** when a release appears: [Updating](Updating.md).
 - **Remove the site** with everything `create-site` made: [Removing a Site](Removing-a-Site.md).
+- **Attach files** such as PDF documents to posts and pages: set `[files] accepted_types = ["application/pdf"]` in the site's settings and deploy Alasin again ([Configuration](Configuration.md#files)). Writers then get *Attach file*. A site made by `create-site` since this release has the link render hook that sends these links to the media domain. An older one needs `layouts/_default/_markup/render-link.html` from [the skeleton](https://github.com/alasin-app/alasin/blob/main/templates/site/layouts/_default/_markup/render-link.html) copied into its repository first.

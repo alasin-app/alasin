@@ -40,4 +40,6 @@ export interface SiteSettings {
     acceptedTypes: string[];
     maxUploadMb: number;
   };
+  /** Attaching files (`[files]`): off when no type is accepted. */
+  files?: { acceptedTypes: string[]; maxUploadMb: number };
 }
