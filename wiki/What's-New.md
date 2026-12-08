@@ -1,5 +1,10 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.14.0 (8 December 2026)
+
+- **Files in Media.** *Media* shows attached files on their own, apart from the photos, with which ones posts and pages link to. Files nothing links to can be moved to the Bin and recovered from there.
+- **Attach PDF files.** With attaching files turned on for a site, the editor has an *Attach file* button: the PDF is uploaded with the post or page, linked in the text, and published to the site's media next to the photos.
+
 ## 1.13.0 (8 December 2026)
 
 - **One build per publish.** Publishing a draft with changes not saved yet no longer saves it first, so the site is built once, not twice.

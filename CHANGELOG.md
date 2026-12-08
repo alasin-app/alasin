@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.0](https://github.com/alasin-app/alasin/compare/v1.13.0...v1.14.0) (2026-12-08)
+
+
+### Features
+
+* attach PDF files to posts and pages ([#484](https://github.com/alasin-app/alasin/issues/484)) ([4347737](https://github.com/alasin-app/alasin/commit/43477379b901463bbef51623177a06facf92cbab)), closes [#464](https://github.com/alasin-app/alasin/issues/464)
+* **media:** list attached files apart from photos, and bin orphaned ones ([#485](https://github.com/alasin-app/alasin/issues/485)) ([65646f1](https://github.com/alasin-app/alasin/commit/65646f162bde40e328cff304054b0c46fdf4fd2e)), closes [#464](https://github.com/alasin-app/alasin/issues/464)
+
 ## [1.13.0](https://github.com/alasin-app/alasin/compare/v1.12.3...v1.13.0) (2026-12-08)
 
 
