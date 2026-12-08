@@ -167,6 +167,27 @@ ${paths.map((_, i) => `    p${i}: object(expression: $p${i}) { ... on Blob { oid
     return body.data.repository;
   }
 
+  /** Some files on the branch (missing ones left out), with SHA and text, in one request. */
+  async readFiles(paths: string[]): Promise<Map<string, { sha: string; text: string }>> {
+    const out = new Map<string, { sha: string; text: string }>();
+    if (!paths.length) return out;
+    const variables: Record<string, string> = { owner: this.owner, name: this.name, ref: `refs/heads/${this.branch}` };
+    paths.forEach((p, i) => (variables[`p${i}`] = `${this.branch}:${p}`));
+    const query = `query($owner: String!, $name: String!, $ref: String!, ${paths.map((_, i) => `$p${i}: String!`).join(", ")}) {
+  repository(owner: $owner, name: $name) {
+    ref(qualifiedName: $ref) { target { oid } }
+${paths.map((_, i) => `    p${i}: object(expression: $p${i}) { ... on Blob { oid text isBinary isTruncated } }`).join("\n")}
+  }
+}`;
+    type Blob = { oid?: string; text?: string | null; isBinary?: boolean; isTruncated?: boolean } | null;
+    const data = await this.graphql<Record<string, Blob>>(query, variables);
+    paths.forEach((p, i) => {
+      const b = data[`p${i}`];
+      if (b?.oid && typeof b.text === "string" && !b.isBinary && !b.isTruncated) out.set(p, { sha: b.oid, text: b.text });
+    });
+    return out;
+  }
+
   /**
    * Every file in a folder and the folders below it (to `depth` levels), with
    * its blob SHA and, for a text file, its text (null if binary or too large),

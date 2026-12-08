@@ -1213,6 +1213,14 @@ export function Editor(props: { me: Me; source: EditSource }) {
                 </select>
               </li>
             )}
+            {type === "page" && state.site.pageMenu && (
+              <li>
+                <label class="row row-check">
+                  <span class="row-label">{t("editor.showInMenu")}</span>
+                  <input type="checkbox" checked={!f.menuHidden} onChange={() => setForm({ menuHidden: !f.menuHidden })} />
+                </label>
+              </li>
+            )}
             <li>
               <button type="button" class="row row-button-left" onClick={() => setCategoriesOpen(true)}>
                 <span class="row-label">{t("editor.categories")}</span>

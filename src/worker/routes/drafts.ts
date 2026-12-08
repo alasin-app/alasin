@@ -23,7 +23,7 @@ import type { AppEnv } from "../app";
 import { ConflictError, Repo } from "../lib/repo";
 import { copyDraftImages, MissingImageError } from "../lib/publish-media";
 import { pageParentOf, usesParent } from "../../shared/page-parent";
-import { parentPageExists } from "../lib/page-tree";
+import { menuAncestors, parentPageExists, withMenuEntry } from "../lib/page-tree";
 import { contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, publishedText } from "../../shared/publish";
 import { lockedBy } from "../lib/lock-check";
 import { logError } from "../lib/log";
@@ -198,7 +198,12 @@ drafts.post("/:type/:id/publish", async (c) => {
     throw err;
   }
 
-  const content = publishedText(file.content, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
+  let content = publishedText(file.content, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
+  // Its entry in the menu (`[site] page_menu`), under the page it goes under.
+  if (p.type === "page" && config.site.page_menu) {
+    const rel = target.slice(config.site.pages_dir.length + 1);
+    content = withMenuEntry(config, rel, content, await menuAncestors(repo, config, rel));
+  }
   const kind = p.type === "post" ? "post" : "page";
   try {
     const result = await repo.commit(

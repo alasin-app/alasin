@@ -104,6 +104,16 @@ post_url = "/{yyyy}/{mm}/{dd}/{slug}/"
 # Type: string. Optional.
 # page_url = "/{slug}/"
 
+# If set, every published page gets an entry in this Hugo menu, nested by
+# parent page and kept in its front matter (identifier, parent, weight).
+# Writers can leave a page out ("Show in menu"). Needs {parent} in
+# page_filename and a theme with nested menus; run `npm run menu-entries` once
+# to give existing pages their entries. Type: string. Optional.
+# page_menu = "main"
+
+# The weight of new entries in page_menu. Type: integer. Default: 40.
+# page_menu_weight = 40
+
 # Front matter format for NEW files: "yaml" (---) or "toml" (+++). Existing
 # files always keep their own format. Type: string. Default: "yaml".
 front_matter_format = "yaml"

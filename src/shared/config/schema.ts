@@ -97,12 +97,28 @@ const site = z
       .optional()
       .refine((p) => p === undefined || (p.startsWith("/") && p.includes("{slug}")), { message: "must start with / and contain {slug}" })
       .describe("Like `post_url`, for pages, e.g. `/{slug}/`. Placeholders: `{slug}`, `{parent}` (the parent page's folder, as in `page_filename`; e.g. `/{parent}/{slug}/`, which gives `/{slug}/` for a top-level page)."),
+    page_menu: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]*$/)
+      .optional()
+      .describe(
+        "If set, every published page gets an entry in this Hugo menu (e.g. `main`), nested by parent page, kept in its front matter: `identifier` from the page's folder, `parent` the nearest page above it, `weight`. Writers can leave a page out (\"Show in menu\"). Needs `{parent}` in `page_filename`, and a theme with nested menus. Remove a `cascade` that adds pages to the same menu, and run `npm run menu-entries` once to give existing pages their entries. Leave unset if the site defines its menu in its configuration.",
+      ),
+    page_menu_weight: z
+      .number()
+      .int()
+      .default(40)
+      .describe("The `weight` of new entries in `page_menu` (a page's own weight, if it has one, is kept)."),
     front_matter_format: z
       .enum(["yaml", "toml"])
       .default("yaml")
       .describe("Front matter format for new files. Existing files keep the format they already use."),
   })
   .strict()
+  .refine((s) => !s.page_menu || s.page_filename.includes("{parent}"), {
+    message: "page_menu needs {parent} in page_filename",
+    path: ["page_menu"],
+  })
   .describe("The Hugo site and its content layout.");
 
 const github = z

@@ -27,6 +27,28 @@ Pages in folders under `pages_dir` (a page with its subpages, e.g. `event2026.md
 
 A page keeps what is under it. When its address changes, or it is moved under another page, its folder moves with it in the same commit: the subpages, a bundle's files, and the drafts that are to go under it. The page, and each page under it whose `url` follows `page_url`, gets its new address and keeps the old one in `aliases`, so links to it still work; a `url` written by hand stays as it is. A page without a `slug` field keeps its file name when only its date changes. A page with pages under it can't be unpublished, archived or deleted until they are moved or deleted. The Pages list shows pages as a tree: a page's subpages under it, and a draft under the page it is to go under.
 
+The site menu can follow the page tree too. Set `page_menu = "main"` (the menu's name in the theme) and Alasin keeps an entry for every published page in its front matter, under the nearest page above it:
+
+```yaml
+menus:
+  main:
+    identifier: "p_event2026__schedule"
+    parent: "p_event2026"
+    weight: 40
+```
+
+The entry is written when a page is published or saved, and renamed when a page or the page above it moves. Writers can leave a page out with *Show in menu*; the pages under it are left out with it. The rest of an entry (`name`, `weight`, `pre`) and the other menus stay as they are. The theme has to show nested menus (PaperMod, for one, doesn't). Before turning it on:
+
+- Remove a `cascade` in `pages_dir/_index.md` that adds the pages to the same menu, and `[[menus.main]]` entries in the site configuration for pages that now get their own.
+- Give the existing pages their entries from a checkout of the site, check the result with `git diff` and commit it:
+
+  ```sh
+  npm run menu-entries -- --config ../my-site/alasin.toml ~/src/my-site          # lists what would change
+  npm run menu-entries -- --config ../my-site/alasin.toml ~/src/my-site --write  # changes the files
+  ```
+
+Without `page_menu`, Alasin never writes menus: a menu kept in the site configuration, or by hand in front matter, stays as it is.
+
 ## 3. Run setup
 
 Keep each site's configuration in its own folder (see [Configuration Files](Configuration-Files.md)); name it after the site repository:

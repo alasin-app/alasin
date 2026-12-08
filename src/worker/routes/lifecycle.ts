@@ -24,7 +24,7 @@ import { ConflictError, Repo } from "../lib/repo";
 import { getUserToken } from "../session";
 import { draftPath } from "./drafts";
 import { lockedBy } from "../lib/lock-check";
-import { refuseWithSubpages } from "../lib/page-tree";
+import { menuAncestors, refuseWithSubpages, withMenuEntry } from "../lib/page-tree";
 
 const ACTIONS = ["unpublish", "archive", "republish"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -115,6 +115,10 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
     case "republish":
       target = origin;
       content = withFields(file.content, maintainedFields(config, kind, info, day, { url: false }));
+      if (kind === "page" && config.site.page_menu) {
+        const rel = target.slice(config.site.pages_dir.length + 1);
+        content = withMenuEntry(config, rel, content, await menuAncestors(repo, config, rel));
+      }
       break;
   }
 

@@ -19,6 +19,8 @@ export interface SiteSettings {
   categoriesEditable: boolean;
   /** Whether new pages can go under a parent page (`{parent}` in `[site] page_filename`). */
   pageParents?: boolean;
+  /** Whether pages get menu entries (`[site] page_menu`): the editor offers "Show in menu". */
+  pageMenu?: boolean;
   gallery: { shortcode: string; paired: boolean };
   /** Edit lock timing (`[editor]`). */
   locks: { heartbeatSeconds: number; expirySeconds: number };
