@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 //
-// The Bin for published images. Deleting an image (an orphaned one, picked in
-// *Media*) moves it and its size variants out of the public MEDIA bucket into
+// The Bin for published images and attached files. Deleting an image (an
+// orphaned one, picked in *Media*) moves it and its size variants (a file:
+// only itself) out of the public MEDIA bucket into
 // the private DRAFTS bucket under `media-bin/<its key>`, so it's off the site
 // but can be recovered to exactly that key. Only "Delete permanently" and
 // "Empty Bin" remove images for good, and only there. Recovering never
 // overwrites: if something new is at the key, it stays in the Bin.
 //
-//   GET  /api/media-bin              the images in the Bin (variants grouped), with who deleted them when
-//   GET  /api/media-bin/file?key=    an image or variant in the Bin, to logged-in users only, never cached
-//   POST /api/media-bin/delete  {keys}  → {deleted}  (MEDIA keys of main images, at most 20)
+//   GET  /api/media-bin              the images (variants grouped) and files in the Bin, with who deleted them when
+//   GET  /api/media-bin/file?key=    an image, variant or file in the Bin, to logged-in users only, never cached
+//   POST /api/media-bin/delete  {keys}  → {deleted}  (MEDIA keys of main images or files, at most 20)
 //   POST /api/media-bin/recover {key}   → {key}
 //   POST /api/media-bin/purge   {keys}  → {removed}  (at most 100)
 
@@ -17,8 +18,10 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import { groupImages } from "../../shared/media-library";
+import { inlineDisposition } from "../lib/publish-media";
 import type { AppEnv } from "../app";
-import { IMAGE, inside, safe } from "./library";
+import { ATTACHMENT } from "../../shared/file-types";
+import { attachmentKey, IMAGE, inside, safe } from "./library";
 
 /** Where deleted images are kept in DRAFTS. Not a draft ID, so the nightly cleanup leaves it alone. */
 export const MEDIA_BIN = "media-bin/";
@@ -32,9 +35,16 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const imageKey = (config: AlasinConfig, key: string) => safe(key) && IMAGE.test(key) && inside(config, key);
 
-/** The image and its variants (`<stem>-<width>.<ext>`) among the objects under `prefix`. */
+/** What Media may move to the Bin and back: images in the browsed folders, and files in theirs. */
+const mediaKey = (config: AlasinConfig, key: string) => imageKey(config, key) || attachmentKey(config, key);
+
+/**
+ * The image and its variants (`<stem>-<width>.<ext>`, images only) among the
+ * objects under `prefix`; a file has none, so it's only itself.
+ */
 async function withVariants(bucket: R2Bucket, prefix: string, key: string): Promise<string[]> {
-  const variant = new RegExp(`^${escape(prefix + stemOf(key))}-\\d{2,5}\\.[A-Za-z0-9]+$`);
+  if (ATTACHMENT.test(key)) return (await bucket.head(prefix + key)) ? [prefix + key] : [];
+  const variant = new RegExp(`^${escape(prefix + stemOf(key))}-\\d{2,5}\\.(?:jpe?g|png|webp|gif|avif)$`, "i");
   const keys: string[] = [];
   let cursor: string | undefined;
   do {
@@ -60,34 +70,38 @@ export const mediaBin = new Hono<AppEnv>();
 
 mediaBin.get("/", async (c) => {
   const keys: string[] = [];
+  const files: { key: string; size: number }[] = [];
   const deleted = new Map<string, { by: string; at: string }>();
   let cursor: string | undefined;
   do {
     const page = await c.var.drafts.list({ prefix: MEDIA_BIN, limit: 1000, include: ["customMetadata"], ...(cursor ? { cursor } : {}) });
     for (const o of page.objects) {
       const key = o.key.slice(MEDIA_BIN.length);
-      if (!IMAGE.test(key)) continue;
-      keys.push(key);
+      if (ATTACHMENT.test(key)) files.push({ key, size: o.size });
+      else if (IMAGE.test(key)) keys.push(key);
+      else continue;
       const m = o.customMetadata ?? {};
       if (m[DELETED_AT]) deleted.set(key, { by: m[DELETED_BY] ?? "", at: m[DELETED_AT] });
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  const images = groupImages(keys).map((img) => ({ ...img, deletedBy: deleted.get(img.key)?.by ?? "", deletedAt: deleted.get(img.key)?.at ?? "" }));
-  return c.json({ images });
+  const who = (key: string) => ({ deletedBy: deleted.get(key)?.by ?? "", deletedAt: deleted.get(key)?.at ?? "" });
+  const images = groupImages(keys).map((img) => ({ ...img, ...who(img.key) }));
+  return c.json({ images, files: files.map((f) => ({ ...f, ...who(f.key) })) });
 });
 
 mediaBin.get("/file", async (c) => {
   const key = c.req.query("key") ?? "";
-  if (!safe(key) || !IMAGE.test(key)) return c.json({ error: "not_found", message: "No such image." }, 404);
+  const file = ATTACHMENT.test(key);
+  if (!safe(key) || !(IMAGE.test(key) || file)) return c.json({ error: "not_found", message: "No such file." }, 404);
   const object = await c.var.drafts.get(MEDIA_BIN + key);
-  if (!object) return c.json({ error: "not_found", message: "No such image." }, 404);
+  if (!object) return c.json({ error: "not_found", message: "No such file." }, 404);
   return new Response(object.body, {
     headers: {
       "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
       "Content-Length": String(object.size),
       "Cache-Control": "private, no-store",
-      "Content-Disposition": "inline",
+      "Content-Disposition": file ? inlineDisposition(key) : "inline",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -98,7 +112,7 @@ mediaBin.post("/delete", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
   const config = c.get("config");
   const keys = [...new Set(parsed.data.keys)];
-  if (keys.some((k) => !imageKey(config, k))) return c.json({ error: "invalid", message: "Only images in the media library can be deleted." }, 400);
+  if (keys.some((k) => !mediaKey(config, k))) return c.json({ error: "invalid", message: "Only images and files in the media library can be deleted." }, 400);
   if (await limited(c)) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
 
   // Everything is checked before anything moves.
@@ -129,7 +143,7 @@ mediaBin.post("/recover", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
   const config = c.get("config");
   const { key } = parsed.data;
-  if (!imageKey(config, key)) return c.json({ error: "invalid", message: "This isn't in the Bin." }, 400);
+  if (!mediaKey(config, key)) return c.json({ error: "invalid", message: "This isn't in the Bin." }, 400);
   if (await limited(c)) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
 
   const objects = await withVariants(c.var.drafts, MEDIA_BIN, key);
@@ -149,7 +163,7 @@ mediaBin.post("/purge", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
   const config = c.get("config");
   const keys = [...new Set(parsed.data.keys)];
-  if (keys.some((k) => !imageKey(config, k))) return c.json({ error: "invalid", message: "Only images in the Bin can be deleted permanently." }, 400);
+  if (keys.some((k) => !mediaKey(config, k))) return c.json({ error: "invalid", message: "Only images and files in the Bin can be deleted permanently." }, 400);
   if (await limited(c)) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
 
   // Only inside the Bin: every key here starts with MEDIA_BIN.
