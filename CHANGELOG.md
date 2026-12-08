@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.13.0](https://github.com/alasin-app/alasin/compare/v1.12.3...v1.13.0) (2026-12-08)
+
+
+### Features
+
+* **drafts:** publish unsaved changes in one commit ([#478](https://github.com/alasin-app/alasin/issues/478)) ([181506b](https://github.com/alasin-app/alasin/commit/181506bc1ded73cf13e7c6b44ded5cddfde6c0ff)), closes [#477](https://github.com/alasin-app/alasin/issues/477)
+* **pages:** menu entries for pages, nested by parent page ([#474](https://github.com/alasin-app/alasin/issues/474)) ([1140114](https://github.com/alasin-app/alasin/commit/11401142be150cc749167a7a067c5237bdf5b92a))
+* **pages:** pages under a parent page ([#466](https://github.com/alasin-app/alasin/issues/466)) ([ba926d7](https://github.com/alasin-app/alasin/commit/ba926d7b90b94933e9caa59646b02a0ef01431dd)), closes [#463](https://github.com/alasin-app/alasin/issues/463)
+* **pages:** the Pages list as a tree ([#470](https://github.com/alasin-app/alasin/issues/470)) ([0669f5f](https://github.com/alasin-app/alasin/commit/0669f5fd2c3da0cfb47324c0924c017ea707fd36)), closes [#469](https://github.com/alasin-app/alasin/issues/469)
+* **skeleton:** Blowfish theme, with the main menu following the page tree ([#476](https://github.com/alasin-app/alasin/issues/476)) ([b1098a9](https://github.com/alasin-app/alasin/commit/b1098a9be277cc7c86fda755a66138291a6fee07)), closes [#472](https://github.com/alasin-app/alasin/issues/472)
+
 ## [1.12.3](https://github.com/alasin-app/alasin/compare/v1.12.2...v1.12.3) (2026-12-04)
 
 
