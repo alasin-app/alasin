@@ -24,13 +24,15 @@ The Hugo site and its content layout.
 | `posts_dir` | string | `"content/posts"` | `"content/posts"` | Directory of posts in the site repository. |
 | `pages_dir` | string | `"content/pages"` | `"content/pages"` | Directory of pages in the site repository. |
 | `post_filename` | string | `"{slug}.md"` | `"{yyyy}/{slug}.md"` | File name pattern for new posts, relative to `posts_dir`. Placeholders: `{slug}`, `{yyyy}`, `{mm}`, `{dd}`. Must end in `.md`. |
-| `page_filename` | string | `"{slug}.md"` | `"{slug}.md"` | File name pattern for new pages, relative to `pages_dir`. Placeholder: `{slug}`. Must end in `.md`. |
+| `page_filename` | string | `"{slug}.md"` | `"{slug}.md"` | File name pattern for new pages, relative to `pages_dir`. Placeholders: `{slug}`, `{parent}`. Must end in `.md`. `{parent}` is the folder of the page a new page is created under (e.g. `{parent}/{slug}.md`), empty for a top-level page; with it, writers can choose a parent page and move a page under another, a page whose address changes stays in its folder, and the pages under a page move with it (their `url`, if it follows `page_url`, too, keeping the old one in `aliases`). |
 | `cover_field` | string | `"image"` | `"image"` | Front matter field holding a post's cover image. |
 | `author_field` | string | `"author"` | `"author"` | Front matter field for the author's name, as last written: new posts and pages get the user's full name from their GitHub profile. |
 | `author_id_field` | string | `"author_id"` | `"author_id"` | Front matter field for the author's GitHub login, which identifies the author (names can change). Alasin shows the author's current GitHub name for it, and writes that name to `author_field` on saving, so that field keeps the last known name. |
 | `lastmod_field` | string | `"lastmod"` | `"lastmod"` | Front matter field set to the current time whenever a post or page is published or saved. `""` turns it off. |
 | `post_url` | string | — | `"/{yyyy}/{mm}/{dd}/{slug}/"` | If set, the `url` front matter field of published posts follows this pattern, e.g. `/{yyyy}/{mm}/{dd}/{slug}/`. Placeholders: `{slug}`, `{yyyy}`, `{mm}`, `{dd}` (the post date). Set on publishing, and updated when the address or date of a published post is changed. Leave unset if the site uses Hugo's permalinks instead. |
-| `page_url` | string | — | — | Like `post_url`, for pages, e.g. `/{slug}/`. |
+| `page_url` | string | — | — | Like `post_url`, for pages, e.g. `/{slug}/`. Placeholders: `{slug}`, `{parent}` (the parent page's folder, as in `page_filename`; e.g. `/{parent}/{slug}/`, which gives `/{slug}/` for a top-level page). |
+| `page_menu` | string | — | — | If set, every published page gets an entry in this Hugo menu (e.g. `main`), nested by parent page, kept in its front matter: `identifier` from the page's folder, `parent` the nearest page above it, `weight`. Writers can leave a page out ("Show in menu"). Needs `{parent}` in `page_filename`, and a theme with nested menus. Remove a `cascade` that adds pages to the same menu, and run `npm run menu-entries` once to give existing pages their entries. Leave unset if the site defines its menu in its configuration. |
+| `page_menu_weight` | integer | `40` | — | The `weight` of new entries in `page_menu` (a page's own weight, if it has one, is kept). |
 | `front_matter_format` | one of "yaml", "toml" | `"yaml"` | `"yaml"` | Front matter format for new files. Existing files keep the format they already use. |
 
 ### `[github]`

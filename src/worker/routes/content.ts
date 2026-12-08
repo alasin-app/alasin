@@ -20,6 +20,7 @@
 //   GET  /api/content/file?path=     one published post or page {content, sha}
 //   GET  /api/content/asset?path=    an image of a page bundle, to show in the editor (never changed)
 //   PUT  /api/content/file           save one (see below)
+//   POST /api/content/move {path, sha, parent}  move a page under another page (see below)
 //
 // With the last two, a cached index is brought up to date by reading only
 // what changed, instead of every file again.
@@ -30,8 +31,11 @@ import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { GitHubError } from "../lib/github";
 import { copyDraftImages, MissingImageError } from "../lib/publish-media";
-import { ConflictError, Repo } from "../lib/repo";
-import { contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, replaceImageUrls, withFields } from "../../shared/publish";
+import { ConflictError, type FileChange, Repo } from "../lib/repo";
+import { pageName, pageParent, pageParentOf, placedPage, subpageFolder, usesParent, validParent, within } from "../../shared/page-parent";
+import { followedUrl, menuAncestors, menuSubtreeChanges, pageTreeChanges, parentPageExists, withMenuEntry } from "../lib/page-tree";
+import { aliasesAfter, contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, replaceImageUrls, withFields } from "../../shared/publish";
+import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import { isUlid } from "../../shared/ulid";
 import { contentRoot } from "../../shared/content-root";
 import { bundleImageType, isPlainPath } from "../../shared/bundle-files";
@@ -295,17 +299,53 @@ content.put("/file", async (c) => {
     }
     throw err;
   }
-  const text = withFields(replaceImageUrls(parsed.data.content, urls), maintainedFields(config, kind, info, day, { url: updateUrl === true }));
   // A new address or date: the file follows (not page bundles, whose folder holds other files).
-  const target = updateUrl && info.slug && !path.endsWith("/index.md") ? contentPath(config, kind, info.slug, day) : path;
+  // A page stays under its parent (`{parent}`), and what is under it moves with it.
+  const parents = kind === "page" && usesParent(config.site.page_filename);
+  const parent = parents ? pageParentOf(config.site.pages_dir, path) : "";
+  const rel = path.slice(config.site.pages_dir.length + 1);
+  // A page without a `slug` field keeps its file's name (not one made from its title): changing
+  // only its date mustn't rename it and move what is under it.
+  const split = parents ? splitFrontMatter(parsed.data.content) : null;
+  const fields = split ? parseFields(split.format, split.raw) : null;
+  const slug = fields && !String(fields.get("slug") ?? "").trim() ? pageName(rel) : info.slug;
+  if (updateUrl && parent && parent.split("/").pop() === slug) {
+    return c.json({ error: "exists", message: "A page can't have the same address as the page it's under. Choose another address." }, 409);
+  }
+  const moves = updateUrl && slug && !path.endsWith("/index.md");
+  const target = !moves
+    ? path
+    : parents && /(^|\/)([^/]+)\/\2\.md$/.test(rel)
+      ? `${config.site.pages_dir}/${placedPage(rel, parent, slug)}` // event2026/event2026.md: the folder is renamed too
+      : contentPath(config, kind, slug, day, parent);
+  const repo = await repoFor(c);
+  const maintained = maintainedFields(config, kind, { slug }, day, { url: updateUrl === true, parent: parents ? pageParentOf(config.site.pages_dir, target) : "" });
+  // A page that moves (with what is under it) keeps its old address as an alias, as they do.
+  const oldUrl = fields?.get("url");
+  const newUrl = maintained.find(([k]) => k === "url")?.[1];
+  if (target !== path && typeof oldUrl === "string" && typeof newUrl === "string" && oldUrl !== newUrl) {
+    maintained.push(["aliases", aliasesAfter(fields!.get("aliases"), oldUrl, newUrl)]);
+  }
+  let text = withFields(replaceImageUrls(parsed.data.content, urls), maintained);
+  // Its menu entry (`[site] page_menu`), and those of the pages under it, which follow it in and out of the menu.
+  let below: FileChange[] = [];
+  if (parents && config.site.page_menu) {
+    const above = await menuAncestors(repo, config, target.slice(config.site.pages_dir.length + 1));
+    text = withMenuEntry(config, target.slice(config.site.pages_dir.length + 1), text, above);
+    if (target === path) below = await menuSubtreeChanges(repo, config, path, text, above);
+  }
+  const moved = parents && target !== path ? await pageTreeChanges(c, repo, path, target, text) : [];
+  if (moved instanceof Response) return moved;
+  const tree = [...moved, ...below];
   const title = (info.title || path).replace(/\s+/g, " ");
   try {
-    const result = await (await repoFor(c)).commit(
+    const result = await repo.commit(
       target === path
-        ? [{ path, content: text, expectedSha: sha }]
+        ? [{ path, content: text, expectedSha: sha }, ...tree]
         : [
             { path: target, content: text, expectedSha: null },
             { path, content: null, expectedSha: sha },
+            ...tree,
           ],
       `Update ${kind}: ${title}`,
     );
@@ -325,9 +365,84 @@ content.put("/file", async (c) => {
       if (err.path === target && target !== path) {
         return c.json({ error: "exists", message: `A ${kind} already exists at ${target}. Choose another address.` }, 409);
       }
+      if (tree.some((ch) => ch.path === err.path && ch.expectedSha === null)) {
+        return c.json({ error: "exists", message: `Something already exists at ${err.path}. Choose another address.` }, 409);
+      }
       return c.json({ error: "conflict", message: "This was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
     }
     throw err;
   }
 });
 
+
+const moveBody = z.strictObject({
+  path: z.string().max(512),
+  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  /** The folder of the page to move it under (`{parent}`), "" for the top level. */
+  parent: z.string().max(256),
+  lockId: z.string().max(64).optional(),
+});
+
+/**
+ * Moving a published page under another page (or to the top level), in a site
+ * that keeps pages under their parent (`{parent}` in `page_filename`): one
+ * commit moves the page, keeping its file name and shape, and everything
+ * under it (see page-tree.ts). Its `url` follows if it follows `page_url`.
+ * Returns the page's new path, text and SHA.
+ */
+content.post("/move", async (c) => {
+  const parsed = moveBody.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
+  const config = c.get("config");
+  const pagesDir = config.site.pages_dir;
+  const { path, sha, lockId } = parsed.data;
+  const parent = parsed.data.parent.replace(/^\/+|\/+$/g, "");
+  if (publishedKind(config, path) !== "page" || !usesParent(config.site.page_filename) || !validParent(parent)) {
+    return c.json({ error: "invalid", message: "This page can't be moved there." }, 400);
+  }
+  const rel = path.slice(pagesDir.length + 1);
+  const own = subpageFolder(rel);
+  if (own !== null && parent && within(parent, own)) {
+    return c.json({ error: "invalid", message: "A page can't go under itself or a page under it." }, 409);
+  }
+  const name = pageName(rel);
+  if (parent && parent.split("/").pop() === name) {
+    return c.json({ error: "exists", message: "A page can't have the same address as the page it's under. Change its address first." }, 409);
+  }
+  const locked = await lockedBy(c, `file:${path}`, lockId);
+  if (locked) return locked;
+  const { success } = await c.env.RL_COMMIT.limit({ key: `commit:${c.get("session").uid}` });
+  if (!success) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
+
+  const repo = await repoFor(c);
+  const file = await repo.getFile(path);
+  if (!file) return c.json({ error: "not_found", message: "This page no longer exists." }, 404);
+  if (file.sha !== sha) return c.json({ error: "conflict", message: "This was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
+  const info = draftInfo(file.content);
+  if (!info) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
+  if (pageParent(rel) === parent) return c.json({ path, content: file.content, sha: file.sha });
+  if (!(await parentPageExists(repo, pagesDir, parent))) return c.json({ error: "not_found", message: "The page to move it under no longer exists." }, 404);
+
+  const target = `${pagesDir}/${placedPage(rel, parent, name)}`;
+  const day = parseDay(info.date) ?? parseDay(new Date().toISOString())!;
+  let text = followedUrl(config, withFields(file.content, maintainedFields(config, "page", info, day, { url: false })), path, target);
+  if (config.site.page_menu) text = withMenuEntry(config, target.slice(pagesDir.length + 1), text, await menuAncestors(repo, config, target.slice(pagesDir.length + 1)));
+  const tree = await pageTreeChanges(c, repo, path, target, text);
+  if (tree instanceof Response) return tree;
+  const title = (info.title || path).replace(/\s+/g, " ");
+  try {
+    const result = await repo.commit(
+      [{ path: target, content: text, expectedSha: null }, { path, content: null, expectedSha: sha }, ...tree],
+      `Move page: ${title} ${parent ? `under ${parent}` : "to the top level"}`,
+    );
+    return c.json({ path: target, content: text, sha: result.shas[target], commit: result.commit });
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      if (err.path === target || tree.some((ch) => ch.path === err.path && ch.expectedSha === null)) {
+        return c.json({ error: "exists", message: `Something already exists at ${err.path}.` }, 409);
+      }
+      return c.json({ error: "conflict", message: "Something changed meanwhile. Reload and try again." }, 409);
+    }
+    throw err;
+  }
+});

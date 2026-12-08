@@ -40,6 +40,14 @@ describe("config schema", () => {
     expect(() => parseConfig({ ...testConfig, media: { ...testConfig.media, path_pattern: "../{name}" } })).toThrow(ConfigError);
   });
 
+  it("allows {parent} only in page patterns, and only with {slug}", () => {
+    const site = (extra: Record<string, unknown>) => ({ ...testConfig, site: { ...testConfig.site, ...extra } });
+    expect(parseConfig(site({ page_filename: "{parent}/{slug}.md", page_url: "/{parent}/{slug}/" })).site.page_filename).toBe("{parent}/{slug}.md");
+    expect(() => parseConfig(site({ page_filename: "{parent}/page.md" }))).toThrow(/\{slug\}/);
+    expect(() => parseConfig(site({ post_filename: "{parent}/{slug}.md" }))).toThrow(/only for pages/);
+    expect(() => parseConfig(site({ post_url: "/{parent}/{slug}/" }))).toThrow(/only for pages/);
+  });
+
   it("no longer has a [users] table: access follows the site repository", () => {
     expect(() => parseConfig({ ...testConfig, users: { allow: [{ login: "a", id: 1 }] } })).toThrow(/users/);
   });

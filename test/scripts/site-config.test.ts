@@ -47,6 +47,8 @@ describe("a new site's Alasin configuration", () => {
       "https://pub-0123.r2.dev/",
       "DEV",
     ]);
+    // Pages under pages, with their menu entries (the skeleton's theme shows nested menus).
+    expect([prod.site.page_filename, prod.site.page_menu, dev.site.page_menu]).toEqual(["{parent}/{slug}.md", "main", "main"]);
     // Dev's own GitHub App is still to be made by setup: the example's placeholders, not production's.
     const devGithub = ((raw.env as Table).dev as Table).github as Table;
     expect([devGithub.app_id, devGithub.client_id, devGithub.installation_id]).toEqual([123456, "Iv23liAbCdEfGhIjKlMn", 12345678]);

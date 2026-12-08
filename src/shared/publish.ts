@@ -6,6 +6,7 @@
 
 import type { AlasinConfig } from "./config/schema";
 import { joinFile, parseFields, setFields, slugify, splitFrontMatter, utcIso } from "./frontmatter";
+import { fillParent, validParent } from "./page-parent";
 
 /** A draft image as written in Markdown: `/api/draft-media/<draftId>/<file>`. */
 const DRAFT_IMAGE = /\/api\/draft-media\/([0-9A-HJKMNP-TV-Z]{26})\/([a-z0-9][a-z0-9_-]{0,79}\.(?:jpg|png|webp|gif))/g;
@@ -46,19 +47,27 @@ export function mediaKey(pattern: string, day: Day, name: string, ext: string): 
   return pattern.replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd).replaceAll("{name}", name).replaceAll("{ext}", ext);
 }
 
-/** Where a published post or page goes, from the content layout in `[site]`. */
-export function contentPath(config: AlasinConfig, type: "post" | "page", slug: string, day: Day): string {
+/**
+ * Where a published post or page goes, from the content layout in `[site]`.
+ * `parent` is a page's parent folder below `pages_dir` (`{parent}`), "" at the top level.
+ */
+export function contentPath(config: AlasinConfig, type: "post" | "page", slug: string, day: Day, parent = ""): string {
   const { site } = config;
   const pattern = type === "post" ? site.post_filename : site.page_filename;
-  const file = pattern.replaceAll("{slug}", slug).replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd);
-  return `${type === "post" ? site.posts_dir : site.pages_dir}/${file}`;
+  const file = fillParent(pattern, parent).replaceAll("{slug}", slug).replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd);
+  return `${type === "post" ? site.posts_dir : site.pages_dir}/${file.replace(/^\/+/, "")}`;
 }
+
+/** The draft-only front matter key holding the parent folder a new page goes under; removed on publishing. */
+export const DRAFT_PARENT = "draftParent";
 
 export interface DraftInfo {
   title: string;
   date: string;
   /** The slug for the file name: the draft's own, or one made from the title. */
   slug: string;
+  /** The parent folder a draft page goes under (`draftParent`), "" if none; null if it isn't a valid folder. */
+  parent: string | null;
 }
 
 /** Title, date and slug of a draft file, or null if it has no front matter. */
@@ -69,12 +78,14 @@ export function draftInfo(text: string): DraftInfo | null {
   const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
   const title = str(fields.get("title")).trim();
   const own = slugify(str(fields.get("slug")));
-  return { title, date: str(fields.get("date")), slug: own !== "untitled" ? own : title ? slugify(title) : "" };
+  const parent = str(fields.get(DRAFT_PARENT)).trim().replace(/^\/+|\/+$/g, "");
+  return { title, date: str(fields.get("date")), slug: own !== "untitled" ? own : title ? slugify(title) : "", parent: validParent(parent) ? parent : null };
 }
 
-/** A `url` field value from `[site] post_url` / `page_url`. */
-export function contentUrl(pattern: string, slug: string, day: Day): string {
-  return pattern.replaceAll("{slug}", slug).replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd);
+/** A `url` field value from `[site] post_url` / `page_url`; `parent` as in `contentPath`. */
+export function contentUrl(pattern: string, slug: string, day: Day, parent = ""): string {
+  return fillParent(pattern, parent)
+    .replaceAll("{slug}", slug).replaceAll("{yyyy}", day.yyyy).replaceAll("{mm}", day.mm).replaceAll("{dd}", day.dd);
 }
 
 /** Draft image URLs replaced by their public ones, anywhere in the file. */
@@ -89,20 +100,35 @@ export function withFields(text: string, changes: [string, unknown][]): string {
   return joinFile(split.format, setFields(split.format, split.raw, changes), split.body);
 }
 
+/**
+ * The `aliases` field after an address changes from `oldAddress` to
+ * `newAddress`: the old address added (once), the new one no longer an alias.
+ */
+export function aliasesAfter(had: unknown, oldAddress: string, newAddress: string): string[] {
+  const aliases = (Array.isArray(had) ? had.map(String) : []).filter((a) => a !== newAddress);
+  return aliases.includes(oldAddress) ? aliases : [...aliases, oldAddress];
+}
+
 /** What publishing and saving keep up to date: `lastmod` and, with a pattern, `url`. */
-export function maintainedFields(config: AlasinConfig, type: "post" | "page", info: { slug: string }, day: Day, opts: { url: boolean; now?: Date }): [string, unknown][] {
+export function maintainedFields(
+  config: AlasinConfig,
+  type: "post" | "page",
+  info: { slug: string },
+  day: Day,
+  opts: { url: boolean; now?: Date; parent?: string },
+): [string, unknown][] {
   const out: [string, unknown][] = [];
   if (config.site.lastmod_field) out.push([config.site.lastmod_field, utcIso(opts.now ?? new Date())]);
   const pattern = type === "post" ? config.site.post_url : config.site.page_url;
-  if (opts.url && pattern && info.slug) out.push(["url", contentUrl(pattern, info.slug, day)]);
+  if (opts.url && pattern && info.slug) out.push(["url", contentUrl(pattern, info.slug, day, opts.parent)]);
   return out;
 }
 
 /**
  * The published file: draft image URLs replaced by their public ones, no
- * `draft` key (Hugo's default is published) and no `draftId`, plus `extra`
+ * `draft` key (Hugo's default is published), no `draftId` or `draftParent`, plus `extra`
  * fields. Everything else in the front matter stays exactly as written.
  */
 export function publishedText(text: string, urls: Map<string, string>, extra: [string, unknown][] = []): string {
-  return withFields(replaceImageUrls(text, urls), [["draft", undefined], ["draftId", undefined], ...extra]);
+  return withFields(replaceImageUrls(text, urls), [["draft", undefined], ["draftId", undefined], [DRAFT_PARENT, undefined], ...extra]);
 }

@@ -14,7 +14,5 @@ echo "Branch: ${WORKERS_CI_BRANCH:-(unset, building as main)}"
 if [ "${WORKERS_CI_BRANCH:-main}" = main ]; then
   hugo --gc --minify
 else
-  # Not minified: with root-relative links, PaperMod's breadcrumb JSON-LD is
-  # invalid JSON, which the minifier refuses. Search engines don't index previews.
-  hugo --gc --baseURL / --environment preview
+  hugo --gc --minify --baseURL / --environment preview
 fi

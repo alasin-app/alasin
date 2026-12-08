@@ -54,12 +54,16 @@ const site = z
       .describe(
         "File name pattern for new posts, relative to `posts_dir`. Placeholders: `{slug}`, `{yyyy}`, `{mm}`, `{dd}`. Must end in `.md`.",
       )
-      .refine((s) => s.endsWith(".md") && !s.includes(".."), { message: "must end in .md and must not contain '..'" }),
+      .refine((s) => s.endsWith(".md") && !s.includes(".."), { message: "must end in .md and must not contain '..'" })
+      .refine((s) => !s.includes("{parent}"), { message: "{parent} is only for pages" }),
     page_filename: z
       .string()
       .default("{slug}.md")
-      .describe("File name pattern for new pages, relative to `pages_dir`. Placeholder: `{slug}`. Must end in `.md`.")
-      .refine((s) => s.endsWith(".md") && !s.includes(".."), { message: "must end in .md and must not contain '..'" }),
+      .describe(
+        "File name pattern for new pages, relative to `pages_dir`. Placeholders: `{slug}`, `{parent}`. Must end in `.md`. `{parent}` is the folder of the page a new page is created under (e.g. `{parent}/{slug}.md`), empty for a top-level page; with it, writers can choose a parent page and move a page under another, a page whose address changes stays in its folder, and the pages under a page move with it (their `url`, if it follows `page_url`, too, keeping the old one in `aliases`).",
+      )
+      .refine((s) => s.endsWith(".md") && !s.includes(".."), { message: "must end in .md and must not contain '..'" })
+      .refine((s) => !s.includes("{parent}") || s.includes("{slug}"), { message: "a pattern with {parent} must contain {slug}" }),
     cover_field: z
       .string()
       .regex(/^[A-Za-z_][A-Za-z0-9_-]*$/)
@@ -84,6 +88,7 @@ const site = z
       .string()
       .optional()
       .refine((p) => p === undefined || (p.startsWith("/") && p.includes("{slug}")), { message: "must start with / and contain {slug}" })
+      .refine((p) => !p?.includes("{parent}"), { message: "{parent} is only for pages" })
       .describe(
         "If set, the `url` front matter field of published posts follows this pattern, e.g. `/{yyyy}/{mm}/{dd}/{slug}/`. Placeholders: `{slug}`, `{yyyy}`, `{mm}`, `{dd}` (the post date). Set on publishing, and updated when the address or date of a published post is changed. Leave unset if the site uses Hugo's permalinks instead.",
       ),
@@ -91,13 +96,29 @@ const site = z
       .string()
       .optional()
       .refine((p) => p === undefined || (p.startsWith("/") && p.includes("{slug}")), { message: "must start with / and contain {slug}" })
-      .describe("Like `post_url`, for pages, e.g. `/{slug}/`."),
+      .describe("Like `post_url`, for pages, e.g. `/{slug}/`. Placeholders: `{slug}`, `{parent}` (the parent page's folder, as in `page_filename`; e.g. `/{parent}/{slug}/`, which gives `/{slug}/` for a top-level page)."),
+    page_menu: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]*$/)
+      .optional()
+      .describe(
+        "If set, every published page gets an entry in this Hugo menu (e.g. `main`), nested by parent page, kept in its front matter: `identifier` from the page's folder, `parent` the nearest page above it, `weight`. Writers can leave a page out (\"Show in menu\"). Needs `{parent}` in `page_filename`, and a theme with nested menus. Remove a `cascade` that adds pages to the same menu, and run `npm run menu-entries` once to give existing pages their entries. Leave unset if the site defines its menu in its configuration.",
+      ),
+    page_menu_weight: z
+      .number()
+      .int()
+      .default(40)
+      .describe("The `weight` of new entries in `page_menu` (a page's own weight, if it has one, is kept)."),
     front_matter_format: z
       .enum(["yaml", "toml"])
       .default("yaml")
       .describe("Front matter format for new files. Existing files keep the format they already use."),
   })
   .strict()
+  .refine((s) => !s.page_menu || s.page_filename.includes("{parent}"), {
+    message: "page_menu needs {parent} in page_filename",
+    path: ["page_menu"],
+  })
   .describe("The Hugo site and its content layout.");
 
 const github = z

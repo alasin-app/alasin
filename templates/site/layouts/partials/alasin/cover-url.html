@@ -1,0 +1,6 @@
+{{- /* A page's cover as the site shows it: Alasin's cover field (`image:`,
+  [site] cover_field in alasin.toml) or Blowfish's own `featureimage`, through
+  media-url.html, so an image on the media bucket is a full https URL, which
+  Blowfish shows as it is (hotlinkFeatureImage). "" if there is none. */ -}}
+{{- $image := .Params.image | default .Params.featureimage | default "" -}}
+{{- return (cond (eq $image "") "" (partial "alasin/media-url.html" $image)) -}}

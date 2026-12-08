@@ -43,6 +43,15 @@ describe("lifecycle", () => {
     expect(gh.repo.lastCommit().message).toBe("Unpublish post: Trip");
   });
 
+  it("unpublishes a subpage into a draft that remembers its parent page", async () => {
+    const nested = parseConfig({ ...testConfig, site: { ...testConfig.site, page_filename: "{parent}/{slug}.md" } });
+    const page = "content/pages/event2026/schedule.md";
+    await gh.repo.write(page, `---\ntitle: "Schedule"\n---\n\nText.\n`);
+    const res = await call("/api/lifecycle", mutating(cookie, { action: "unpublish", path: page, sha: await shaOf(page) }), { ALASIN_CONFIG_JSON: JSON.stringify(nested) });
+    const { path } = (await res.json()) as { path: string };
+    expect(gh.repo.files().get(path)).toContain('draftParent: "event2026"');
+  });
+
   it("archives a post unchanged, and republishes it to the same place with lastmod", async () => {
     await gh.repo.write(POST, text);
     expect((await act({ action: "archive", path: POST, sha: await shaOf(POST) })).status).toBe(200);

@@ -62,8 +62,15 @@ pages_dir = "content/pages"
 # Type: string. Default: "{slug}.md". Example: "{yyyy}/{mm}/{slug}.md"
 post_filename = "{yyyy}/{slug}.md"
 
-# File name of new pages, relative to pages_dir. Placeholder: {slug}.
-# Type: string. Default: "{slug}.md".
+# File name of new pages, relative to pages_dir. Placeholders: {slug},
+# {parent}. {parent} is the folder of the page a new page is created under,
+# empty for a top-level page: with "{parent}/{slug}.md", writers can choose a
+# parent page ("Under") and move a page under another, a page whose address
+# changes stays in its folder, and the pages under a page move with it (their
+# url, if it follows page_url, too, keeping the old one in aliases). A page's
+# subpages are in the folder named after it: event2026.md (or
+# event2026/event2026.md) and event2026/schedule.md.
+# Type: string. Default: "{slug}.md". Example: "{parent}/{slug}.md"
 page_filename = "{slug}.md"
 
 # Front matter field holding a post's cover image. Type: string. Default: "image".
@@ -92,8 +99,20 @@ lastmod_field = "lastmod"
 # Type: string. Optional.
 post_url = "/{yyyy}/{mm}/{dd}/{slug}/"
 
-# Like post_url, for pages. Placeholder: {slug}. Type: string. Optional.
+# Like post_url, for pages. Placeholders: {slug}, {parent} (as in
+# page_filename; "/{parent}/{slug}/" gives "/{slug}/" for a top-level page).
+# Type: string. Optional.
 # page_url = "/{slug}/"
+
+# If set, every published page gets an entry in this Hugo menu, nested by
+# parent page and kept in its front matter (identifier, parent, weight).
+# Writers can leave a page out ("Show in menu"). Needs {parent} in
+# page_filename and a theme with nested menus; run `npm run menu-entries` once
+# to give existing pages their entries. Type: string. Optional.
+# Example: page_menu = "main" (with page_filename = "{parent}/{slug}.md").
+
+# The weight of new entries in page_menu. Type: integer. Default: 40.
+# page_menu_weight = 40
 
 # Front matter format for NEW files: "yaml" (---) or "toml" (+++). Existing
 # files always keep their own format. Type: string. Default: "yaml".

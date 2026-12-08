@@ -15,6 +15,8 @@ import {
   stringifyFields,
   utcIso,
 } from "../../shared/frontmatter";
+import { MENU_HIDDEN } from "../../shared/page-menu";
+import { DRAFT_PARENT } from "../../shared/publish";
 import type { SiteSettings } from "./site-types";
 import { liveAuthorName } from "./authors";
 import { dropDanglingBreaks } from "./line-breaks";
@@ -32,6 +34,10 @@ export interface DraftForm {
   author: string;
   /** The author's GitHub login (`author_id`), "" if none: who wrote it; `author` is the name last written. */
   authorId: string;
+  /** A draft page's parent folder (`draftParent`), "" for the top level. Published pages: always "" (their folder says it). */
+  parent: string;
+  /** A page left out of the menu (`menuHidden`, with `[site] page_menu`). */
+  menuHidden: boolean;
   body: string;
 }
 
@@ -60,7 +66,7 @@ export function newDraft(id: string, site: SiteSettings, now = new Date()): Draf
   const fields: Fields = new Map();
   const author = site.author ?? "";
   const authorId = site.login;
-  const form: DraftForm = { title: "", date: utcIso(now), slug: "", categories: [], tags: [], cover: "", author, authorId, body: "" };
+  const form: DraftForm = { title: "", date: utcIso(now), slug: "", categories: [], tags: [], cover: "", author, authorId, parent: "", menuHidden: false, body: "" };
   // The order of a new file's front matter.
   fields.set("title", "");
   fields.set("date", form.date);
@@ -85,16 +91,18 @@ export function parseDraft(text: string, site: SiteSettings): DraftDoc | null {
     cover: str(fields.get(site.coverField)),
     author: str(fields.get(site.authorField)),
     authorId: str(fields.get(site.authorIdField)).trim(),
+    parent: str(fields.get(DRAFT_PARENT)).trim(),
+    menuHidden: fields.get(MENU_HIDDEN) === true,
     body: split.body.slice(leading.length),
   };
   return { format: split.format, fields, form, raw: { frontMatter: split.raw, formFields: formFields(form), leading, body: form.body } };
 }
 
 /** Form fields and the front matter keys they are written to ("cover" and "author" as configured in `[site]`). */
-const FORM_KEYS: Exclude<keyof DraftForm, "body">[] = ["title", "date", "slug", "categories", "tags", "cover", "author", "authorId"];
+const FORM_KEYS: Exclude<keyof DraftForm, "body">[] = ["title", "date", "slug", "categories", "tags", "cover", "author", "authorId", "parent", "menuHidden"];
 
 const keyOf = (field: Exclude<keyof DraftForm, "body">, site: SiteSettings) =>
-  field === "cover" ? site.coverField : field === "author" ? site.authorField : field === "authorId" ? site.authorIdField : field;
+  field === "cover" ? site.coverField : field === "author" ? site.authorField : field === "authorId" ? site.authorIdField : field === "parent" ? DRAFT_PARENT : field;
 
 /** The front matter values of the form. A draft's `draft` key is removed: the drafts folder makes it a draft (published files keep theirs). */
 function formChanges(f: DraftForm, site: SiteSettings, draft?: boolean): [string, unknown][] {
@@ -108,6 +116,10 @@ function formChanges(f: DraftForm, site: SiteSettings, draft?: boolean): [string
     [site.coverField, f.cover ? f.cover : undefined],
     [site.authorField, f.author.trim() || undefined],
     [site.authorIdField, f.authorId.trim() || undefined],
+    // Only drafts keep a parent: a published page's folder is its parent.
+    ...(draft ? ([[DRAFT_PARENT, f.parent || undefined]] as [string, unknown][]) : []),
+    // Only written when it changes (see serializeDraft), so a site without page_menu never gets it.
+    [MENU_HIDDEN, f.menuHidden || undefined],
   ];
 }
 

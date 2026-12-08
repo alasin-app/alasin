@@ -123,6 +123,44 @@ describe("publish", () => {
     expect(gh.repo.files().has(`drafts/posts/${id}.md`)).toBe(true);
   });
 
+  it("publishes unsaved changes sent with it in one commit, without saving the draft first", async () => {
+    const id = ulid();
+    await putImage(`${id}/photo.jpg`);
+    const sha = await saveDraft(id, draft(id, "Saved text."));
+    const before = gh.repo.commits.size;
+    const res = await publish(id, { sha, content: draft(id, `Changed text.\n\n![](/api/draft-media/${id}/photo.jpg)`) });
+    expect(res.status).toBe(200);
+    expect(gh.repo.commits.size).toBe(before + 1);
+    expect(gh.repo.lastCommit().message).toBe("Publish post: Summer trip");
+    const files = gh.repo.files();
+    expect(files.has(`drafts/posts/${id}.md`)).toBe(false);
+    expect(files.get("content/posts/summer-trip.md")).toContain("Changed text.");
+    expect(files.get("content/posts/summer-trip.md")).toContain("/img/2026/10/15/photo.jpg");
+  });
+
+  it("publishes a draft never saved in one commit that only adds the published file", async () => {
+    const id = ulid();
+    const before = gh.repo.commits.size;
+    const res = await publish(id, { sha: null, content: draft(id, "Never saved.") });
+    expect(res.status).toBe(200);
+    expect(gh.repo.commits.size).toBe(before + 1);
+    expect(gh.repo.files().get("content/posts/summer-trip.md")).toContain("Never saved.");
+  });
+
+  it("refuses unsaved changes to a draft changed elsewhere, or without their draft ID, and changes nothing", async () => {
+    const id = ulid();
+    // Saved from another device meanwhile.
+    await saveDraft(id, draft(id, "From elsewhere."));
+    expect((await publish(id, { sha: null, content: draft(id, "Mine.") })).status).toBe(409);
+    expect((await publish(id, { sha: "0".repeat(40), content: draft(id, "Mine.") })).status).toBe(409);
+    const other = ulid();
+    const fresh = ulid();
+    expect((await publish(fresh, { sha: null, content: draft(other, "Wrong ID.") })).status).toBe(400);
+    expect((await publish(fresh, { sha: null })).status).toBe(400);
+    expect([...gh.repo.files().keys()].some((f) => f.startsWith("content/"))).toBe(false);
+    expect(gh.repo.files().get(`drafts/posts/${id}.md`)).toContain("From elsewhere.");
+  });
+
   it("uses the author's day for folders named by date", async () => {
     const id = ulid();
     await putImage(`${id}/photo.jpg`);
@@ -151,6 +189,35 @@ describe("publish", () => {
     expect((await publish(id, { sha }, "page")).status).toBe(200);
     expect(gh.repo.files().has("content/pages/summer-trip.md")).toBe(true);
     expect((await publish(id, { sha }, "page")).status).toBe(404);
+  });
+
+  it("publishes a page under the parent page chosen for it", async () => {
+    const config = parseConfig({ ...testConfig, site: { ...testConfig.site, page_filename: "{parent}/{slug}.md", page_url: "/{parent}/{slug}/" } });
+    const run = (id: string, sha: string) => call(`/api/drafts/page/${id}/publish`, mutating(cookie, { sha }), { ALASIN_CONFIG_JSON: JSON.stringify(config) });
+    await gh.repo.write("content/pages/event2026.md", `---\ntitle: "Event"\n---\n`);
+
+    const id = ulid();
+    const sha = await saveDraft(id, draft(id, "Program.", `draftParent: "event2026"\n`), "page");
+    const res = await run(id, sha);
+    expect(await res.json()).toMatchObject({ path: "content/pages/event2026/summer-trip.md" });
+    const published = gh.repo.files().get("content/pages/event2026/summer-trip.md")!;
+    expect(published).toContain('url: "/event2026/summer-trip/"');
+    expect(published).not.toContain("draftParent");
+
+    // A top-level page: no parent, no doubled slash.
+    const top = ulid();
+    const res2 = await run(top, await saveDraft(top, draft(top, "Hi.").replace('slug: "summer-trip"', 'slug: "about"'), "page"));
+    expect(await res2.json()).toMatchObject({ path: "content/pages/about.md" });
+    expect(gh.repo.files().get("content/pages/about.md")).toContain('url: "/about/"');
+
+    // Not the parent's own address, and not an unreadable parent.
+    const same = ulid();
+    const res3 = await run(same, await saveDraft(same, draft(same, "X.", `draftParent: "summer-trip"\n`), "page"));
+    expect(res3.status).toBe(409);
+    const bad = ulid();
+    const res4 = await run(bad, await saveDraft(bad, draft(bad, "X.", `draftParent: "../secrets"\n`), "page"));
+    expect(res4.status).toBe(422);
+    expect(gh.repo.files().has(`drafts/pages/${bad}.md`)).toBe(true);
   });
 
   it("sets lastmod, and url when a pattern is configured, keeping the front matter as written", async () => {

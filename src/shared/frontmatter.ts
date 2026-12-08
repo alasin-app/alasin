@@ -5,7 +5,8 @@
 // their order (unknown ones untouched) and appends new ones.
 //
 // YAML is written in the style Hugo sites commonly use: strings in double
-// quotes, lists in flow style (`["a", "b"]`), dates unquoted.
+// quotes, lists in flow style (`["a", "b"]`), dates unquoted, and maps (such as
+// `menus`) as indented blocks. TOML maps are inline tables.
 
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
@@ -55,14 +56,26 @@ function yamlScalar(v: unknown, key: string): string {
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   if (v === null || v === undefined) return "null";
   if (Array.isArray(v)) return `[${v.map((x) => yamlScalar(x, "")).join(", ")}]`;
-  // Nested values (rare in Hugo front matter) as JSON, which is valid YAML.
+  // Nested values in a list, and empty maps, as JSON, which is valid YAML.
   return JSON.stringify(v);
+}
+
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const yamlKey = (key: string) => (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key));
+
+/** One field as YAML lines: a map that has keys as an indented block, anything else on one line. */
+function yamlLines(key: string, v: unknown, indent = ""): string[] {
+  if (isMap(v) && Object.keys(v).length) {
+    return [`${indent}${yamlKey(key)}:`, ...Object.entries(v).flatMap(([k, x]) => yamlLines(k, x, `${indent}  `))];
+  }
+  return [`${indent}${yamlKey(key)}: ${yamlScalar(v, key)}`];
 }
 
 /** Writes fields as front matter text (without delimiters). */
 export function stringifyFields(format: FrontMatterFormat, fields: Fields): string {
   if (format === "yaml") {
-    return [...fields].map(([k, v]) => `${/^[A-Za-z_][A-Za-z0-9_-]*$/.test(k) ? k : JSON.stringify(k)}: ${yamlScalar(v, k)}`).join("\n");
+    return [...fields].flatMap(([k, v]) => yamlLines(k, v)).join("\n");
   }
   return stringifyToml(Object.fromEntries([...fields].filter(([, v]) => v !== null && v !== undefined))).trimEnd();
 }
@@ -124,10 +137,14 @@ export function fromLocalInput(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : utcIso(d);
 }
 
-/** One value written as TOML (a single line). */
+/** One value written as TOML (a single line: maps as inline tables). */
 function tomlValue(key: string, v: unknown): string {
   // Dates are TOML datetimes, not strings.
   if ((key === "date" || key === "lastmod" || key === "publishDate") && typeof v === "string" && ISO_DATE.test(v)) return v;
+  if (isMap(v)) {
+    const entries = Object.entries(v).filter(([, x]) => x !== null && x !== undefined);
+    return entries.length ? `{ ${entries.map(([k, x]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${tomlValue(k, x)}`).join(", ")} }` : "{}";
+  }
   const line = stringifyToml({ [key]: v }).trim();
   return line.slice(line.indexOf("=") + 1).trim();
 }
@@ -170,10 +187,21 @@ export function setFields(format: FrontMatterFormat, raw: string, changes: [stri
         }
       }
     }
+    // TOML: the field written as a table (`[menus.main]`) instead: those tables go, the field is written inline.
+    if (format === "toml") {
+      const header = new RegExp(`^\\s*\\[\\s*(?:${quoted}|"${quoted}")\\s*(?:\\.|\\])`);
+      for (let i = 0; i < lines.length; ) {
+        if (!header.test(lines[i]!)) {
+          i++;
+          continue;
+        }
+        let j = i + 1;
+        while (j < lines.length && !/^\s*\[/.test(lines[j]!)) j++;
+        lines.splice(i, j - i);
+      }
+    }
     const written =
-      value === undefined || value === null
-        ? []
-        : [format === "yaml" ? `${/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key)}: ${yamlScalar(value, key)}` : `${key} = ${tomlValue(key, value)}`];
+      value === undefined || value === null ? [] : format === "yaml" ? yamlLines(key, value) : [`${key} = ${tomlValue(key, value)}`];
     if (start !== -1) lines.splice(start, end - start, ...written);
     else if (written.length) {
       let at = lines.length;
