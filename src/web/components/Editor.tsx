@@ -23,7 +23,8 @@ import { getLanguage, t, useLanguage } from "../lib/i18n";
 import { deleteLocalDraft, getLocalDraft, putLocalDraft } from "../lib/local-drafts";
 import { type DraftKind, navigate } from "../lib/router";
 import { ulid } from "../../shared/ulid";
-import { mediaUsage, valueCounts } from "../lib/content-index";
+import { pageParentOf, subpageFolder, within } from "../../shared/page-parent";
+import { type ContentItem, mediaUsage, valueCounts } from "../lib/content-index";
 import { useContent } from "../lib/use-content";
 import { TagsInput } from "./TagsInput";
 import { useEditLock } from "../lib/edit-lock";
@@ -76,6 +77,29 @@ const hasAuthor = (f: DraftForm) => !!(f.authorId.trim() || f.author.trim());
 /** The kind of a published file, from the configured folders. */
 function kindOf(site: SiteSettings, path: string): DraftKind {
   return path.startsWith(`${site.folders.pages}/`) ? "page" : "post";
+}
+
+/**
+ * The pages a page can go under, as their folders (`{parent}`), in folder
+ * order so subpages follow their parent. Bundles can't have subpages, and a
+ * page can't go under itself or a page under it (`own`, its own folder). A
+ * chosen parent that is no longer a page is kept as a choice.
+ */
+function pageParentChoices(items: ContentItem[], pagesDir: string, chosen: string, own: string | null = null): { folder: string; title: string; depth: number }[] {
+  const byFolder = new Map<string, string>();
+  for (const i of items) {
+    if (i.kind !== "page" || !i.path.startsWith(`${pagesDir}/`)) continue;
+    const folder = subpageFolder(i.path.slice(pagesDir.length + 1));
+    // Not the page itself or a page under it (`own`: its own folder).
+    if (folder === null || byFolder.has(folder) || (own !== null && within(folder, own))) continue;
+    byFolder.set(folder, i.title || folder);
+  }
+  if (chosen && !byFolder.has(chosen)) byFolder.set(chosen, chosen);
+  // By folder, part by part, so `a/b` comes right after `a` (before `a-b`).
+  const key = (folder: string) => folder.replaceAll("/", "\u0000");
+  return [...byFolder]
+    .sort(([a], [b]) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+    .map(([folder, title]) => ({ folder, title, depth: folder.split("/").length - 1 }));
 }
 
 /** The key of this device's autosaved copy. */
@@ -156,6 +180,8 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const [confirm, setConfirm] = useState<"unpublish" | "archive" | "delete" | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
+  /** Bumped when a page couldn't be moved: the parent picker shows its parent again. */
+  const [parentPickerKey, setParentPickerKey] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   /** The details form: "new" also asks for the title (a new draft opens with it). */
@@ -621,6 +647,35 @@ export function Editor(props: { me: Me; source: EditSource }) {
     }
   };
 
+  /** Moves a published page, and the pages under it, under another page (`parent`, its folder; "" for the top level). */
+  const moveUnder = async (parent: string) => {
+    if (!state || source.kind !== "file" || !state.sha) return;
+    if (unsaved) {
+      setParentPickerKey((k) => k + 1);
+      setMessage(t("editor.saveFirst"));
+      return;
+    }
+    setStatus("saving");
+    setMessage(null);
+    try {
+      const res = await api<{ path: string; content: string; sha: string }>("/api/content/move", {
+        method: "POST",
+        body: { path: source.path, sha: state.sha, parent, lockId: lock.lockId },
+      });
+      setStatus("saved");
+      if (res.path === source.path) return;
+      await deleteLocalDraft(me.user.id, type, localId);
+      await putLocalDraft({ uid: me.user.id, type, id: `file:${res.path}`, content: res.content, baseSha: res.sha, savedContent: res.content });
+      navigate({ name: "file", path: res.path }, { replace: true });
+    } catch (err) {
+      setParentPickerKey((k) => k + 1);
+      setStatus("error");
+      if (err instanceof ApiError && err.code === "conflict") setConflict(true);
+      else if (err instanceof NetworkError) setMessage(t("editor.offline"));
+      else setMessage(err instanceof ApiError ? err.message : t("error.generic"));
+    }
+  };
+
   /** Moves the draft, post or page to the Bin (a draft never saved is only discarded on this device). */
   const moveToBin = async () => {
     if (!state) return;
@@ -731,7 +786,20 @@ export function Editor(props: { me: Me; source: EditSource }) {
           ? t("editor.savedAt", { time: savedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) })
           : t("editor.savedOnGitHub");
   // A draft whose address a published post or page already has: publishing it would fail.
-  const sameAddress = isDraft && f.slug ? publishedItems.find((i) => i.kind === type && i.slug === f.slug) : undefined;
+  // Pages under a parent page (`{parent}`): a draft page chooses its parent, the folder of another page.
+  // A published page moves under another one at once (see moveUnder).
+  const pagesDir = state.site.folders.pages;
+  const chooseParent = isDraft && type === "page" && !!state.site.pageParents;
+  const moveParent = !isDraft && type === "page" && !!state.site.pageParents && source.kind === "file" && source.path.startsWith(`${pagesDir}/`);
+  const currentParent = chooseParent ? f.parent : moveParent && source.kind === "file" ? pageParentOf(pagesDir, source.path) : "";
+  const parentChoices =
+    chooseParent || moveParent
+      ? pageParentChoices(publishedItems, pagesDir, currentParent, moveParent && source.kind === "file" ? subpageFolder(source.path.slice(pagesDir.length + 1)) : null)
+      : [];
+  const sameAddress =
+    isDraft && f.slug
+      ? publishedItems.find((i) => i.kind === type && i.slug === f.slug && (!chooseParent || pageParentOf(pagesDir, i.path) === f.parent))
+      : undefined;
   /** A draft that exists only on this device: deleting it discards it. */
   const neverSaved = state.sha === null;
   const categories = categoryTree(state.site.categories);
@@ -1121,6 +1189,30 @@ export function Editor(props: { me: Me; source: EditSource }) {
                 onInput={(e) => setForm({ slug: slugify((e.target as HTMLInputElement).value) })}
               />
             </li>
+            {(chooseParent || moveParent) && (
+              <li class="row">
+                <label class="row-label" for="f-parent">
+                  {t("editor.underPage")}
+                </label>
+                <select
+                  key={parentPickerKey}
+                  id="f-parent"
+                  class="row-input"
+                  value={currentParent}
+                  disabled={moveParent && (status === "saving" || readOnly)}
+                  onChange={(e) => {
+                    const value = (e.target as HTMLSelectElement).value;
+                    if (chooseParent) setForm({ parent: value });
+                    else void moveUnder(value);
+                  }}
+                >
+                  <option value="">{t("editor.topLevelPage")}</option>
+                  {parentChoices.map((c) => (
+                    <option value={c.folder}>{`${"\u2003".repeat(c.depth)}${c.title}`}</option>
+                  ))}
+                </select>
+              </li>
+            )}
             <li>
               <button type="button" class="row row-button-left" onClick={() => setCategoriesOpen(true)}>
                 <span class="row-label">{t("editor.categories")}</span>

@@ -1216,6 +1216,15 @@ img {
   text-align: right;
 }
 
+/* A choice in a row (a page's parent): right-aligned like the other values. */
+select.row-input {
+  -webkit-appearance: none;
+  appearance: none;
+  text-align-last: right;
+  color: var(--secondary-label);
+  cursor: pointer;
+}
+
 /* iOS/iPadOS (WebKit) draws date fields natively, centring the value in its own inner part. */
 .row-input[type="datetime-local"] {
   -webkit-appearance: none;

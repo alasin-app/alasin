@@ -22,6 +22,8 @@ import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { ConflictError, Repo } from "../lib/repo";
 import { copyDraftImages, MissingImageError } from "../lib/publish-media";
+import { pageParentOf, usesParent } from "../../shared/page-parent";
+import { parentPageExists } from "../lib/page-tree";
 import { contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, publishedText } from "../../shared/publish";
 import { lockedBy } from "../lib/lock-check";
 import { logError } from "../lib/log";
@@ -170,7 +172,17 @@ drafts.post("/:type/:id/publish", async (c) => {
   if (!info) return c.json({ error: "invalid", message: "The draft's front matter can't be read." }, 422);
   if (!info.title) return c.json({ error: "no_title", message: "Give the draft a title before publishing." }, 422);
   const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
-  const target = contentPath(config, p.type, info.slug, day);
+  // A page goes under the parent page chosen for it (`{parent}`), kept in the draft until now.
+  const parent = p.type === "page" ? info.parent : "";
+  if (parent === null) return c.json({ error: "invalid", message: "The page this draft goes under can't be read." }, 422);
+  if (parent && parent.split("/").pop() === info.slug) {
+    return c.json({ error: "exists", message: "A page can't have the same address as the page it's under. Change the slug and try again." }, 409);
+  }
+  const target = contentPath(config, p.type, info.slug, day, parent);
+  // Not into a folder without its page (deleted or moved since the draft chose it).
+  if (parent && usesParent(config.site.page_filename) && !(await parentPageExists(repo, config.site.pages_dir, parent))) {
+    return c.json({ error: "no_parent", message: "The page this draft goes under no longer exists. Choose another page for \"Under\"." }, 422);
+  }
 
   let urls: Map<string, string>;
   try {
@@ -186,7 +198,7 @@ drafts.post("/:type/:id/publish", async (c) => {
     throw err;
   }
 
-  const content = publishedText(file.content, urls, maintainedFields(config, p.type, info, day, { url: true }));
+  const content = publishedText(file.content, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
   const kind = p.type === "post" ? "post" : "page";
   try {
     const result = await repo.commit(

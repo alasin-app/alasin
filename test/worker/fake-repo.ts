@@ -143,7 +143,7 @@ export class FakeRepo {
         const sha = tree.get(v.split(":").slice(1).join(":"));
         repository[k] = sha ? { oid: sha, text: this.blobs.get(sha)!, isBinary: false, isTruncated: false } : null;
       }
-      for (const f of ["content", "posts", "pages", "drafts", "archive", "bin"]) {
+      for (const f of ["content", "posts", "pages", "drafts", "archive", "bin", "tree"]) {
         if (body.variables[f]) repository[f] = await this.contentTree(body.variables[f]!.split(":").slice(1).join(":"));
       }
       return Response.json({ data: { repository } });
@@ -251,10 +251,14 @@ export class FakeRepo {
       return json({ sha }, 201);
     }
     if (req.method === "POST" && path === "/git/trees") {
-      const body = (await req.json()) as { base_tree: string; tree: { path: string; sha: string | null }[] };
+      const body = (await req.json()) as { base_tree: string; tree: { path: string; sha?: string | null; content?: string }[] };
       const tree = new Map(this.trees.get(body.base_tree));
       for (const e of body.tree) {
-        if (e.sha === null) tree.delete(e.path);
+        if (typeof e.content === "string") {
+          const sha = await gitBlobSha(e.content);
+          this.blobs.set(sha, e.content);
+          tree.set(e.path, sha);
+        } else if (e.sha === null || e.sha === undefined) tree.delete(e.path);
         else tree.set(e.path, e.sha);
       }
       const sha = randomSha();

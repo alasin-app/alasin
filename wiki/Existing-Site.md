@@ -23,6 +23,10 @@ It opens every Markdown file with the editor's own code and saves it unchanged, 
 
 Posts and pages kept as page bundles (a folder with the text in `index.md` and other files next to it) are edited like any other. Images the bundle refers to by a path of their own are shown in the editor but never changed: one next to `index.md` named in a shortcode's `src` (e.g. `{{< figure src="map.svg" >}}`) or as the cover, and one in another page's bundle by its content path (e.g. `image: "/pages/guide/logo.png"`).
 
+Pages in folders under `pages_dir` (a page with its subpages, e.g. `event2026.md` or `event2026/event2026.md`, and `event2026/schedule.md`) are edited like any other. To let writers create a page under another page and move pages between parents, set `page_filename = "{parent}/{slug}.md"` (and, if the site keeps `url` fields, `page_url = "/{parent}/{slug}/"`): pages then have an *Under* choice. A page's subpages go in the folder named after it; a page bundle (`index.md`) can't have any, since Hugo treats the other files in its folder as its resources.
+
+A page keeps what is under it. When its address changes, or it is moved under another page, its folder moves with it in the same commit: the subpages, a bundle's files, and the drafts that are to go under it. The page, and each page under it whose `url` follows `page_url`, gets its new address and keeps the old one in `aliases`, so links to it still work; a `url` written by hand stays as it is. A page without a `slug` field keeps its file name when only its date changes. A page with pages under it can't be unpublished, archived or deleted until they are moved or deleted.
+
 ## 3. Run setup
 
 Keep each site's configuration in its own folder (see [Configuration Files](Configuration-Files.md)); name it after the site repository:

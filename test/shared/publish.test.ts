@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseConfig } from "../../src/shared/config/schema";
-import { contentPath, draftImageRefs, draftInfo, mediaKey, parseDay, publishedText } from "../../src/shared/publish";
+import { contentPath, contentUrl, draftImageRefs, draftInfo, mediaKey, parseDay, publishedText } from "../../src/shared/publish";
 import { testConfig } from "../fixtures";
 
 const ID = "01JA2B3C4D5E6F7G8H9JKMNPQR";
@@ -23,6 +23,23 @@ describe("publish helpers", () => {
     expect(contentPath(config, "page", "about", day)).toBe("content/pages/about.md");
     expect(parseDay("2026-02-31")).toBeNull();
     expect(parseDay("2026-13-45")).toBeNull();
+  });
+
+  it("puts a page under its parent with {parent}", () => {
+    const day = parseDay("2026-10-05")!;
+    const config = parseConfig({ ...testConfig, site: { ...testConfig.site, page_filename: "{parent}/{slug}.md" } });
+    expect(contentPath(config, "page", "schedule", day, "event2026")).toBe("content/pages/event2026/schedule.md");
+    expect(contentPath(config, "page", "event2027", day)).toBe("content/pages/event2027.md");
+    expect(contentUrl("/{parent}/{slug}/", "schedule", day, "event2026")).toBe("/event2026/schedule/");
+    expect(contentUrl("/{parent}/{slug}/", "about", day)).toBe("/about/");
+  });
+
+  it("reads a draft's parent, and removes it on publishing", () => {
+    const text = `---\ntitle: "Schedule"\ndraftParent: "event2026/"\ndraftId: "${ID}"\n---\n\nText.\n`;
+    expect(draftInfo(text)!.parent).toBe("event2026");
+    expect(draftInfo(`---\ntitle: "T"\n---\n`)!.parent).toBe("");
+    expect(draftInfo(`---\ntitle: "T"\ndraftParent: "../x"\n---\n`)!.parent).toBeNull();
+    expect(publishedText(text, new Map())).toBe(`---\ntitle: "Schedule"\n---\n\nText.\n`);
   });
 
   it("takes the slug from the draft, or makes one from the title", () => {
