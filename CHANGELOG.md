@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.1](https://github.com/alasin-app/alasin/compare/v1.14.0...v1.14.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **auth:** always show GitHub's account picker on login ([#492](https://github.com/alasin-app/alasin/issues/492)) ([6794785](https://github.com/alasin-app/alasin/commit/67947857fc318ed854220d2905d6a8c450a98e5a)), closes [#465](https://github.com/alasin-app/alasin/issues/465)
+
 ## [1.14.0](https://github.com/alasin-app/alasin/compare/v1.13.0...v1.14.0) (2026-12-08)
 
 
