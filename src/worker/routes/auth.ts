@@ -60,6 +60,10 @@ auth.get("/login", async (c) => {
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("allow_signup", "false");
+  // Always show GitHub's account picker. Otherwise GitHub, still signed in as the
+  // previous user (an installed iOS web app keeps its own cookies, with no way to
+  // sign out of github.com), signs that user straight back in after a logout.
+  url.searchParams.set("prompt", "select_account");
   return c.redirect(url.toString(), 302);
 });
 
