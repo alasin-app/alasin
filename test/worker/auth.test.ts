@@ -22,6 +22,8 @@ describe("login", () => {
     expect(url.searchParams.get("client_id")).toBe("Iv23liEXAMPLE");
     expect(url.searchParams.get("redirect_uri")).toBe(`${APP_URL}/auth/callback`);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    // The account picker, so another user can log in after a logout (#465).
+    expect(url.searchParams.get("prompt")).toBe("select_account");
     expect(url.searchParams.get("state")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const cookie = getSetCookies(res).find((c) => c.startsWith("__Host-alasin_oauth="))!;
     expect(cookie).toContain("HttpOnly");
