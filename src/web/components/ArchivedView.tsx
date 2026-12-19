@@ -11,7 +11,7 @@ import { ChevronLeft } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
 import { categoryTree } from "../../shared/categories";
 import { api, ApiError, type Me } from "../lib/api";
-import { deleteArchived, republishArchived, takeListSearch } from "../lib/archived";
+import { deleteArchived, redraftArchived, republishArchived, takeListSearch } from "../lib/archived";
 import { authorName } from "../lib/authors";
 import { type DraftDoc, parseDraft } from "../lib/draft-model";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
@@ -58,6 +58,8 @@ export function ArchivedView(props: { me: Me; path: string }) {
   const [state, setState] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** Republish was refused because the page it was under is gone: offer it as a draft instead. */
+  const [noParent, setNoParent] = useState(false);
   const [confirm, setConfirm] = useState<"republish" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -78,13 +80,18 @@ export function ArchivedView(props: { me: Me; path: string }) {
     replaceSearch(takeListSearch());
   };
 
-  const act = async (action: "republish" | "delete") => {
+  const act = async (action: "republish" | "redraft" | "delete") => {
     if (!state) return;
     setMessage(null);
+    setNoParent(false);
     setBusy(true);
     try {
       const item = { path: props.path, sha: state.sha };
-      if (action === "republish") {
+      if (action === "redraft") {
+        const { type: draftType, draftId } = await redraftArchived(item);
+        update();
+        navigate({ name: "editor", type: draftType, id: draftId }, { replace: true });
+      } else if (action === "republish") {
         const published = await republishArchived(item);
         update();
         navigate({ name: "file", path: published }, { replace: true });
@@ -94,7 +101,8 @@ export function ArchivedView(props: { me: Me; path: string }) {
         back();
       }
     } catch (err) {
-      setMessage(err instanceof ApiError ? err.message : t("error.generic"));
+      if (err instanceof ApiError && err.code === "no_parent") setNoParent(true);
+      else setMessage(err instanceof ApiError ? err.message : t("error.generic"));
       setBusy(false);
     }
   };
@@ -155,6 +163,18 @@ export function ArchivedView(props: { me: Me; path: string }) {
           </div>
         </div>
       </div>
+      {noParent && (
+        <div class="banner banner-error editor-banner" role="alert">
+          <div>
+            <p>{t("archived.noParent")}</p>
+            <div class="banner-actions">
+              <button type="button" class="btn btn-tinted btn-small" disabled={busy} onClick={() => void act("redraft")}>
+                {t("archived.redraft")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {message && (
         <p class="banner banner-error editor-banner" role="alert">
           {message}

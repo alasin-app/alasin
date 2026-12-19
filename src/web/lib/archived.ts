@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What can be done to an archived post or page, from its preview: republish
-// it (back to its old address) or move it to the Bin.
+// it (back to its old address), republish it as a draft (when the page it was
+// under is gone) or move it to the Bin.
 
 import { api } from "./api";
 
@@ -8,6 +9,11 @@ import { api } from "./api";
 export async function republishArchived(item: { path: string; sha: string }): Promise<string> {
   const res = await api<{ path: string }>("/api/lifecycle", { method: "POST", body: { action: "republish", path: item.path, sha: item.sha } });
   return res.path;
+}
+
+/** Turns an archived file into a draft; returns the draft's type and ID, to open it in the editor. */
+export async function redraftArchived(item: { path: string; sha: string }): Promise<{ type: "post" | "page"; draftId: string }> {
+  return api<{ type: "post" | "page"; draftId: string }>("/api/lifecycle", { method: "POST", body: { action: "redraft", path: item.path, sha: item.sha } });
 }
 
 /** Moves an archived file to the Bin. */
