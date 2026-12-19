@@ -380,16 +380,6 @@ parent_field = "parent"
 
 
 # -----------------------------------------------------------------------------
-# [preview] - preview styling.
-# -----------------------------------------------------------------------------
-[preview]
-
-# Stylesheet of the site's theme, used to style the preview. Its origin is
-# allowed by the Content-Security-Policy. Type: string (URL). Optional.
-# css_url = "https://www.example.com/css/main.css"
-
-
-# -----------------------------------------------------------------------------
 # [ui] - what users see.
 # -----------------------------------------------------------------------------
 [ui]
