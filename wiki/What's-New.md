@@ -4,7 +4,6 @@ The new and improved features in each Alasin release, newest first. To get them 
 
 - **Edit tables right in the table.** Tap a cell to type in it. A table toolbar appears for adding, moving and deleting rows and columns and for setting alignment.
 - **Archived posts and pages open as a preview.** Tap one under *Archived* to read it, then republish it or move it to the Bin from there.
-- **Preview archived posts and pages.** Under *Archived*, tap an item → *Preview* to read it, with its pictures and details, before you republish it or move it to the Bin. Both can be done right from the preview.
 
 ## 1.15.0 (19 December 2026)
 
