@@ -52,7 +52,7 @@ import { api, ApiError, avatarUrl, type Me, NetworkError } from "../lib/api";
 import { authorKey, authorName } from "../lib/authors";
 import { type DraftDoc, type DraftForm, newDraft, parseDraft, prepareSave, serializeDraft } from "../lib/draft-model";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
-import { deleteLocalDraft, getLocalDraft, putLocalDraft } from "../lib/local-drafts";
+import { deleteLocalDraft, dropPublishedCopy, getLocalDraft, putLocalDraft } from "../lib/local-drafts";
 import { type DraftKind, navigate } from "../lib/router";
 import { ulid } from "../../shared/ulid";
 import { pageParentOf, subpageFolder, within } from "../../shared/page-parent";
@@ -652,7 +652,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
       });
       await deleteLocalDraft(me.user.id, type, localId);
       // The pages published with it: this device's copies of them are no longer needed.
-      for (const d of res.published ?? []) if (d.id !== source.id) await deleteLocalDraft(me.user.id, d.type, d.id);
+      for (const d of res.published ?? []) if (d.id !== source.id) await dropPublishedCopy(me.user.id, d.type, d.id);
       setPublished(res.path);
     } catch (err) {
       setStatus("error");

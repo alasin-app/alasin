@@ -47,6 +47,12 @@ async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRe
 
 export const localKey = (uid: number, type: string, id: string) => siteKey(`${uid}:${type}:${id}`);
 
+/** Removes this device's copy of something just published, unless it has changes that weren't saved (kept to carry over). */
+export async function dropPublishedCopy(uid: number, type: string, id: string): Promise<void> {
+  const copy = await getLocalDraft(uid, type, id);
+  if (copy && copy.content === copy.savedContent) await deleteLocalDraft(uid, type, id);
+}
+
 export async function getLocalDraft(uid: number, type: string, id: string): Promise<LocalDraft | undefined> {
   try {
     return await tx<LocalDraft | undefined>("readonly", (s) => s.get(localKey(uid, type, id)));
