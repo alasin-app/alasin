@@ -93,7 +93,7 @@ Before starting, save a listing of the public media bucket (`npx wrangler r2 obj
 
 - [ ] **4.1 Round trip**: `npm run roundtrip -- <site checkout>` reports every file saved unchanged
 - [ ] **4.2 Posts list**: *Posts*: every post, grouped by year and month, newest first; the current year open, other years open and close; drafts marked; categories by name
-- [ ] **4.3 Pages list**: *Pages*: every page, by title
+- [ ] **4.3 Pages list**: *Pages*: every page, by title; on a site with `{parent}` in `page_filename`, as a tree (see P.6)
 - [ ] **4.4 Search**: Type part of a word from a title or from the text, with or without ä/ö/å, or with a small typo: matching posts appear as you type, title matches first, with the matching words highlighted
 - [ ] **4.5 Filters**: *Drafts* and *Archived* show only those; choosing one or more categories from the tree shows the posts that have any of exactly those categories (not the categories below them); filters and search combine
 - [ ] **4.6 Up to date**: Edit a post on GitHub, then open the list again: the change is there (the list is read again only when the repository changed)
@@ -168,6 +168,19 @@ Before starting, save a listing of the public media bucket (`npx wrangler r2 obj
 - [ ] **T.6 Insert a table**: The toolbar's table button inserts an empty table (a header and one row, two columns) at the cursor as a block of its own, and opens its first cell to type in; after publishing, the site shows it as a table
 - [ ] **T.7 Delete a table**: *Delete table* removes the whole table and the blank line after it
 - [ ] **T.8 Someone else editing**: While another person holds the edit lock, tables show but tapping a cell does nothing
+
+## Pages under pages and the menu
+
+On a site with `page_filename = "{parent}/{slug}.md"`, `page_url = "/{parent}/{slug}/"` and `page_menu = "main"`, as the test site has. Its sample content has *About* with two pages under it, *History* and *Team*.
+
+- [ ] **P.1 New page under a page**: *New page* → details → *Under*: *About* → title and text → *Publish*: the file is `content/pages/about/<slug>.md` and the site shows it at `/about/<slug>/`; with *Top level* it's `content/pages/<slug>.md` at `/<slug>/`
+- [ ] **P.2 Draft under a page**: A new page under *About*, saved but not published: the draft has `draftParent`, *Pages* shows it under *About*, and reopening it keeps *Under: About*. Unpublishing a page under *About* gives a draft that is still under it
+- [ ] **P.3 Move a published page**: Open *History* → details → *Under* → *Top level* (or another page): one commit moves its file, keeping its file name; its `url` follows the new folder and the old address is in `aliases`, so the old link still opens it on the site. Move it back the same way
+- [ ] **P.4 Rename a page with pages under it**: Change *About*'s address: one commit moves it and its folder, *History* and *Team* included; each gets its new `url` with the old one in `aliases`, and their menu entries' `identifier` and `parent` follow
+- [ ] **P.5 Refused**: Putting *About* under *History* says "A page can't go under itself or a page under it."; *Unpublish*, *Archive* and *Delete* of *About* are refused while pages are under it; moving *About* while someone else has *History* open is refused
+- [ ] **P.6 Pages tree**: *Pages* shows *History* and *Team* indented under *About*, siblings by title, and a draft under the page it's going under. With a filter that hides *About* (an author or tag only its subpages have), they show at the top level; search results are in order of relevance, not indented
+- [ ] **P.7 Menu entries**: Publishing a page under *About* gives it `menus: main:` with `identifier: "p_about__<slug>"`, `parent: "p_about"` and `weight: 40`; after the build the site's main menu shows it under *About*, on a phone too. A `weight` set by hand on a page stays when it's saved again
+- [ ] **P.8 Show in menu**: *About* → details → turn off *Show in menu* → save and publish: it gets `menuHidden: true`, and it and its pages leave the site's menu (its pages get `menus: {}`); turning it on again brings them back, and `menuHidden` is removed
 
 ## Authors
 
