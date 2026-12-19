@@ -8,6 +8,7 @@ import type { Me } from "../lib/api";
 import { t, useLanguage } from "../lib/i18n";
 import { useLastUpdated } from "../lib/last-updated";
 import { useContent } from "../lib/use-content";
+import { pendingPaths } from "../lib/content-index";
 import { authorUser } from "../lib/authors";
 import { ContentRow } from "./ContentList";
 
@@ -34,6 +35,7 @@ export function MyPosts(props: { me: Me }) {
     .sort((a, b) => time(b.time) - time(a.time))
     .slice(0, count);
   const updated = useLastUpdated(posts);
+  const changed = pendingPaths(content?.items ?? []);
 
   if (!site || !content) return null;
   const choose = (n: number) => {
@@ -61,7 +63,7 @@ export function MyPosts(props: { me: Me }) {
       ) : (
         <ul class="grouped-list">
           {posts.map((item) => (
-            <ContentRow item={item} site={site} updated={updated.get(item.path)} />
+            <ContentRow item={item} site={site} updated={updated.get(item.path)} changed={changed.has(item.path)} />
           ))}
         </ul>
       )}

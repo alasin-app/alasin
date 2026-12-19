@@ -54,6 +54,9 @@ function encodePath(path: string): string {
 }
 
 export class Repo {
+  /** GitHub requests made so far: a Worker request may make only a few (50 on the Free plan). */
+  requests = 0;
+
   constructor(
     private readonly token: string,
     private readonly owner: string,
@@ -62,6 +65,7 @@ export class Repo {
   ) {}
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T | null }> {
+    this.requests++;
     const res = await fetch(`${API}/repos/${this.owner}/${this.name}${path}`, {
       method,
       headers: {
@@ -97,6 +101,7 @@ export class Repo {
 
   /** A file's bytes on the branch as GitHub sends them (not limited to 1 MB like getFile), or null if it doesn't exist. */
   async getRaw(path: string): Promise<Response | null> {
+    this.requests++;
     const res = await fetch(`${API}/repos/${this.owner}/${this.name}/contents/${encodePath(path)}?ref=${encodeURIComponent(this.branch)}`, {
       headers: { Authorization: `Bearer ${this.token}`, Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Alasin" },
     });
@@ -115,15 +120,18 @@ export class Repo {
   }
 
   /** The files a commit changed, from the last commit on the branch that touched `path`; null if none did. */
-  async lastChangeOf(path: string): Promise<{ commit: string; files: { filename: string; status: string; previous_filename?: string }[] } | null> {
+  async lastChangeOf(path: string): Promise<{ commit: string; message: string; files: { filename: string; status: string; previous_filename?: string }[] } | null> {
     const { data: commits } = await this.request<{ sha: string }[]>(
       "GET",
       `/commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=1`,
     );
     const sha = commits?.[0]?.sha;
     if (!sha) return null;
-    const { data } = await this.request<{ files?: { filename: string; status: string; previous_filename?: string }[] }>("GET", `/commits/${sha}`);
-    return { commit: sha, files: data?.files ?? [] };
+    const { data } = await this.request<{ commit?: { message?: string }; files?: { filename: string; status: string; previous_filename?: string }[] }>(
+      "GET",
+      `/commits/${sha}`,
+    );
+    return { commit: sha, message: data?.commit?.message ?? "", files: data?.files ?? [] };
   }
 
   /**
@@ -156,6 +164,7 @@ ${paths.map((_, i) => `    p${i}: object(expression: $p${i}) { ... on Blob { oid
   }
 
   private async graphql<T>(query: string, variables: Record<string, string>): Promise<T> {
+    this.requests++;
     const res = await fetch("https://api.github.com/graphql", {
       method: "POST",
       headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "User-Agent": "Alasin" },

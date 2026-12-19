@@ -44,7 +44,7 @@ export function CategoriesManager(props: { me: Me }) {
 
   const tree = categoryTree(site.categories);
   // Every post, page and draft that has a category, also in the archive and the Bin.
-  const usedBy = (slug: string): ContentItem[] => content.items.filter((i) => i.categories.some((c) => isCategory(c, slug)));
+  const usedBy = (slug: string): ContentItem[] => content.items.filter((i) => i.state !== "pending" && i.categories.some((c) => isCategory(c, slug)));
   const childrenOf = (slug: string) => site.categories.filter((c) => c.parent === slug);
   /** Whether category `slug` is somewhere below `ancestor`. */
   const isBelow = (slug: string, ancestor: string) => {

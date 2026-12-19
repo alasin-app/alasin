@@ -98,11 +98,14 @@ describe("menu entries for pages", () => {
     await gh.repo.write("archive/content/pages/event2026/old.md", page("old", "/event2026/old/", menus));
     const unchanged = (path: string) => expect(file(path)).toContain(menus);
 
-    // A save, a rename with the pages under it, a move and a republish.
+    // A save, a republish, a rename with the pages under it and a move.
     const text = page("event2026", "/event2026/", menus);
     expect((await put(WITHOUT, { path: "content/pages/event2026.md", content: text, sha: shaOf("content/pages/event2026.md") })).status).toBe(200);
     unchanged("content/pages/event2026.md");
     expect(file("content/pages/event2026.md")).not.toContain("menus:");
+    // Republished before the rename below: once event2026 is gone, it has no page to go under.
+    expect((await call("/api/lifecycle", mutating(cookie, { action: "republish", path: "archive/content/pages/event2026/old.md", sha: shaOf("archive/content/pages/event2026/old.md") }), WITHOUT)).status).toBe(200);
+    unchanged("content/pages/event2026/old.md");
     await put(WITHOUT, { path: "content/pages/event2026.md", content: page("summer", "/event2026/", menus), sha: shaOf("content/pages/event2026.md"), updateUrl: true });
     unchanged("content/pages/summer.md");
     unchanged("content/pages/summer/schedule.md");
@@ -111,7 +114,5 @@ describe("menu entries for pages", () => {
     // Moved: only its address and lastmod change; the rest, menus included, byte for byte.
     const rest = (text: string) => text.replace(/^(url|aliases|lastmod): .*\n/gm, "");
     expect(rest(file("content/pages/about/schedule.md"))).toBe(rest(before));
-    await call("/api/lifecycle", mutating(cookie, { action: "republish", path: "archive/content/pages/event2026/old.md", sha: shaOf("archive/content/pages/event2026/old.md") }), WITHOUT);
-    unchanged("content/pages/event2026/old.md");
   });
 });

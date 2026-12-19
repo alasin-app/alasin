@@ -12,7 +12,7 @@ import { categoryTree, isCategory } from "../../shared/categories";
 import { avatarUrl, type Me } from "../lib/api";
 import { rememberListSearch } from "../lib/archived";
 import { authorKey, authorName, authorUser } from "../lib/authors";
-import { type ContentItem, type ItemKind, valueCounts } from "../lib/content-index";
+import { type ContentItem, type ItemKind, pendingPaths, valueCounts } from "../lib/content-index";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
 import { type ListParams, listSearch, parseListParams } from "../lib/list-params";
 import { hrefFor, linkHandler, replaceSearch, type Route, useSearch } from "../lib/router";
@@ -76,6 +76,8 @@ export function ContentRow(props: {
   editing?: Holder;
   /** A page's level in the Pages tree: 0 at the top. */
   depth?: number;
+  /** It has changes saved but not published. */
+  changed?: boolean;
 }) {
   const { item } = props;
   const indent = props.depth ? { class: "row-nested", style: `--depth: ${props.depth}` } : { class: "", style: undefined };
@@ -93,6 +95,7 @@ export function ContentRow(props: {
         {props.query && <Highlighted text={item.text} query={props.query} />}
       </span>
       {item.state === "draft" && <span class="badge badge-draft">{t("drafts.badge")}</span>}
+      {props.changed && <span class="badge badge-draft">{t("content.changedBadge")}</span>}
       {item.state === "archived" && <span class="badge badge-draft">{t("content.archivedBadge")}</span>}
       {route && <ChevronRight class="chevron" size={18} aria-hidden="true" />}
     </>
@@ -166,7 +169,9 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
   /** Years whose posts are shown; the current year to begin with. */
   const [openYears, setOpenYears] = useState<Set<string>>(() => new Set([String(new Date().getFullYear())]));
 
-  const ofKind = useMemo(() => content?.items.filter((i) => i.kind === props.kind && i.state !== "bin") ?? [], [content, props.kind]);
+  // Pending changes aren't items of their own: the file they change is marked.
+  const ofKind = useMemo(() => content?.items.filter((i) => i.kind === props.kind && i.state !== "bin" && i.state !== "pending") ?? [], [content, props.kind]);
+  const changed = useMemo(() => pendingPaths(content?.items ?? []), [content]);
   const search = useMemo(() => createSearch(ofKind), [ofKind]);
 
   const shown = useMemo(() => {
@@ -342,6 +347,7 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
                           site={site}
                           updated={updated.get(item.path)}
                           editing={locks.get(lockKey(item))}
+                          changed={changed.has(item.path)}
                         />
                       ))}
                     </ul>
@@ -360,6 +366,7 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
               depth={depth}
               updated={updated.get(item.path)}
               editing={locks.get(lockKey(item))}
+              changed={changed.has(item.path)}
             />
           ))}
         </ul>

@@ -59,16 +59,66 @@ export function contentPath(config: AlasinConfig, type: "post" | "page", slug: s
   return `${type === "post" ? site.posts_dir : site.pages_dir}/${file.replace(/^\/+/, "")}`;
 }
 
-/** The draft-only front matter key holding the parent folder a new page goes under; removed on publishing. */
+/**
+ * The draft-only front matter key holding the parent a new page goes under,
+ * removed on publishing: a published page's folder (`event2026`), or another
+ * draft page, by its draft ID (`draft:<draftId>`), while that one isn't
+ * published yet.
+ */
 export const DRAFT_PARENT = "draftParent";
+
+/**
+ * A pending change: an edit of a published post or page, saved but not
+ * published. It is kept as a draft (in the drafts folder, so not built), with
+ * the path it changes (`draftOf`) and the blob SHA of the published version it
+ * was made from (`draftBase`).
+ */
+export const DRAFT_OF = "draftOf";
+export const DRAFT_BASE = "draftBase";
+/** A draft marked ready: the Publish sheet offers it checked. */
+export const DRAFT_READY = "draftReady";
+
+/** The fields only drafts have, removed on publishing. */
+const DRAFT_ONLY = ["draft", "draftId", DRAFT_PARENT, DRAFT_OF, DRAFT_BASE, DRAFT_READY];
+
+/** A pending change's file: the edited text with its draft ID, the path it changes and the version it was made from. */
+export function pendingText(text: string, id: string, of: string, base: string): string {
+  return withFields(text, [["draftId", id], [DRAFT_OF, of], [DRAFT_BASE, base]]);
+}
+
+/** The edited text of a pending change, without the fields that make it one. */
+export function stripPending(text: string): string {
+  return withFields(text, [["draftId", undefined], [DRAFT_OF, undefined], [DRAFT_BASE, undefined]]);
+}
+
+/** What a pending change changes, or null if the draft isn't one. */
+export function pendingOf(text: string): { of: string; base: string } | null {
+  const split = splitFrontMatter(text);
+  if (!split) return null;
+  const fields = parseFields(split.format, split.raw);
+  const of = fields.get(DRAFT_OF);
+  const base = fields.get(DRAFT_BASE);
+  return typeof of === "string" && of && typeof base === "string" && /^[0-9a-f]{40}$/.test(base) ? { of, base } : null;
+}
+
+/** `draftParent` naming a draft page as the parent. */
+export const draftParentRef = (draftId: string): string => `draft:${draftId}`;
+
+/** The draft ID a `draftParent` value names (`draft:<draftId>`), or null if it names a folder. */
+export function parentDraftOf(value: string): string | null {
+  const m = /^draft:([0-9A-HJKMNP-TV-Z]{26})$/.exec(value);
+  return m ? m[1]! : null;
+}
 
 export interface DraftInfo {
   title: string;
   date: string;
   /** The slug for the file name: the draft's own, or one made from the title. */
   slug: string;
-  /** The parent folder a draft page goes under (`draftParent`), "" if none; null if it isn't a valid folder. */
+  /** The parent folder a draft page goes under (`draftParent`), "" if none or a draft; null if it isn't a valid folder. */
   parent: string | null;
+  /** The draft page it goes under (`draftParent: draft:<draftId>`), or null. */
+  parentDraft: string | null;
 }
 
 /** Title, date and slug of a draft file, or null if it has no front matter. */
@@ -79,8 +129,17 @@ export function draftInfo(text: string): DraftInfo | null {
   const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
   const title = str(fields.get("title")).trim();
   const own = slugify(str(fields.get("slug")));
-  const parent = str(fields.get(DRAFT_PARENT)).trim().replace(/^\/+|\/+$/g, "");
-  return { title, date: str(fields.get("date")), slug: own !== "untitled" ? own : title ? slugify(title) : "", parent: validParent(parent) ? parent : null };
+  const raw = str(fields.get(DRAFT_PARENT)).trim();
+  const parentDraft = parentDraftOf(raw);
+  // `draft:` that isn't a draft ID is no folder either.
+  const parent = parentDraft ? "" : raw.startsWith("draft:") ? null : raw.replace(/^\/+|\/+$/g, "");
+  return {
+    title,
+    date: str(fields.get("date")),
+    slug: own !== "untitled" ? own : title ? slugify(title) : "",
+    parent: parent !== null && validParent(parent) ? parent : null,
+    parentDraft,
+  };
 }
 
 /** A `url` field value from `[site] post_url` / `page_url`; `parent` as in `contentPath`. */
@@ -127,9 +186,9 @@ export function maintainedFields(
 
 /**
  * The published file: draft image URLs replaced by their public ones, no
- * `draft` key (Hugo's default is published), no `draftId` or `draftParent`, plus `extra`
+ * `draft` key (Hugo's default is published), none of the draft-only fields, plus `extra`
  * fields. Everything else in the front matter stays exactly as written.
  */
 export function publishedText(text: string, urls: Map<string, string>, extra: [string, unknown][] = []): string {
-  return withFields(replaceImageUrls(text, urls), [["draft", undefined], ["draftId", undefined], [DRAFT_PARENT, undefined], ...extra]);
+  return withFields(replaceImageUrls(text, urls), [...DRAFT_ONLY.map((k): [string, unknown] => [k, undefined]), ...extra]);
 }

@@ -22,6 +22,7 @@ import { aliasesAfter, contentUrl, DRAFT_PARENT, draftInfo, parseDay, withFields
 import type { AppEnv } from "../app";
 import { lockedBy } from "./lock-check";
 import type { FileChange, Repo } from "./repo";
+import { refuseWithPending } from "./pending";
 
 const dirname = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
@@ -99,6 +100,9 @@ export async function pageTreeChanges(c: Context<AppEnv>, repo: Repo, from: stri
       }
     }
   }
+  // Not while a page that moves has changes not published yet.
+  const pending = await refuseWithPending(c, repo, files.filter((f) => isPage(f.path, files)).map((f) => f.path), "A page under this one");
+  if (pending) return pending;
   for (const f of files) {
     const target = `${newDir}${f.path.slice(oldDir.length)}`;
     if (!isPage(f.path, files)) {

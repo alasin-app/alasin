@@ -9,7 +9,10 @@
 //
 //   unpublish  published → draft    <posts|pages>/… → <drafts>/<type>s/<new draftId>.md (the folder makes it a draft)
 //   archive    published → archived <path> → <archive>/<path>
-//   republish  archived → published <archive>/<path> → <path>, lastmod set
+//   republish  archived → published <archive>/<path> → <path>, lastmod set;
+//              refused with no_parent when the page it was under is gone
+//   redraft    archived → draft    <archive>/<path> → <drafts>/<type>s/<new draftId>.md,
+//              under its old parent page only if that page still exists
 //
 // Drafts are published with POST /api/drafts/…/publish.
 
@@ -24,9 +27,10 @@ import { getUserToken } from "../session";
 import { draftPath } from "./drafts";
 import { lockedBy } from "../lib/lock-check";
 import { archivedOrigin, publishedKind } from "../lib/content-paths";
-import { menuAncestors, refuseWithSubpages, withMenuEntry } from "../lib/page-tree";
+import { menuAncestors, parentPageExists, refuseWithSubpages, withMenuEntry } from "../lib/page-tree";
+import { refuseWithPending } from "../lib/pending";
 
-const ACTIONS = ["unpublish", "archive", "republish"] as const;
+const ACTIONS = ["unpublish", "archive", "republish", "redraft"] as const;
 type Action = (typeof ACTIONS)[number];
 
 const body = z.strictObject({
@@ -42,7 +46,7 @@ const body = z.strictObject({
     .optional(),
 });
 
-const MESSAGES: Record<Action, string> = { unpublish: "Unpublish", archive: "Archive", republish: "Republish" };
+const MESSAGES: Record<Action, string> = { unpublish: "Unpublish", archive: "Archive", republish: "Republish", redraft: "Republish as draft" };
 
 export const lifecycle = new Hono<AppEnv>();
 
@@ -53,7 +57,8 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
   const config = c.get("config");
 
   // What the path is, and where it goes.
-  const origin = action === "republish" ? archivedOrigin(config, path) : path;
+  const fromArchive = action === "republish" || action === "redraft";
+  const origin = fromArchive ? archivedOrigin(config, path) : path;
   const kind = origin ? publishedKind(config, origin) : null;
   if (!origin || !kind) return c.json({ error: "invalid", message: "This can't be done to that file." }, 400);
 
@@ -71,10 +76,16 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
   if (file.sha !== sha) return c.json({ error: "conflict", message: "This was changed somewhere else. Reload it to see the latest version." }, 409);
   const info = draftInfo(file.content);
   if (!info) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
-  if (action !== "republish") {
-    const refused = await refuseWithSubpages(c, repo, path);
+  if (!fromArchive) {
+    const refused = (await refuseWithSubpages(c, repo, path)) ?? (await refuseWithPending(c, repo, [path]));
     if (refused) return refused;
   }
+  // The page it was under, when page addresses use {parent}; null if that page is gone.
+  const parentOf = async (): Promise<string | null> => {
+    if (kind !== "page" || !usesParent(config.site.page_filename)) return "";
+    const parent = pageParentOf(config.site.pages_dir, origin);
+    return (await parentPageExists(repo, config.site.pages_dir, parent)) ? parent : null;
+  };
   const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
 
   let target: string;
@@ -82,20 +93,28 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
   let draftId: string | undefined;
   switch (action) {
     case "unpublish":
+    case "redraft": {
       draftId = ulid();
       target = draftPath(config, kind, draftId);
+      // A page under a parent page goes back under it when it's published
+      // again; an archived one whose parent is gone goes to the top level
+      // until another page is chosen for "Under".
+      const parent = action === "unpublish" ? pageParentOf(config.site.pages_dir, path) : ((await parentOf()) ?? "");
       content = withFields(file.content, [
         ["draft", undefined],
         ["draftId", draftId],
-        // A page under a parent page goes back under it when it's published again.
-        ...(kind === "page" && usesParent(config.site.page_filename) ? ([[DRAFT_PARENT, pageParentOf(config.site.pages_dir, path) || undefined]] as [string, unknown][]) : []),
+        ...(kind === "page" && usesParent(config.site.page_filename) ? ([[DRAFT_PARENT, parent || undefined]] as [string, unknown][]) : []),
       ]);
       break;
+    }
     case "archive":
       target = `${config.archive.dir}/${path}`;
       content = file.content;
       break;
     case "republish":
+      if ((await parentOf()) === null) {
+        return c.json({ error: "no_parent", message: 'The page this was under no longer exists. Republish it as a draft and choose another page for "Under".' }, 422);
+      }
       target = origin;
       content = withFields(file.content, maintainedFields(config, kind, info, day, { url: false }));
       if (kind === "page" && config.site.page_menu) {
