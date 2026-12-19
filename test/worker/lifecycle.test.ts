@@ -65,6 +65,48 @@ describe("lifecycle", () => {
     expect(gh.repo.files().has(archived)).toBe(false);
   });
 
+  describe("an archived subpage", () => {
+    const nested = parseConfig({ ...testConfig, site: { ...testConfig.site, page_filename: "{parent}/{slug}.md" } });
+    const archived = "archive/content/pages/about/history.md";
+    const actNested = (body: Record<string, unknown>) => call("/api/lifecycle", mutating(cookie, body), { ALASIN_CONFIG_JSON: JSON.stringify(nested) });
+    beforeEach(async () => {
+      await gh.repo.write(archived, `---\ntitle: "History"\n---\n\nText.\n`);
+    });
+
+    it("is republished under its parent page while that page exists", async () => {
+      await gh.repo.write("content/pages/about.md", `---\ntitle: "About"\n---\n`);
+      const res = await actNested({ action: "republish", path: archived, sha: await shaOf(archived) });
+      expect(res.status).toBe(200);
+      expect(gh.repo.files().has("content/pages/about/history.md")).toBe(true);
+    });
+
+    it("isn't republished when its parent page is gone, and nothing is written", async () => {
+      const res = await actNested({ action: "republish", path: archived, sha: await shaOf(archived) });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ error: "no_parent" });
+      expect(gh.repo.files().has("content/pages/about/history.md")).toBe(false);
+      expect(gh.repo.files().has(archived)).toBe(true);
+    });
+
+    it("is republished as a draft at the top level when its parent page is gone", async () => {
+      const res = await actNested({ action: "redraft", path: archived, sha: await shaOf(archived) });
+      expect(res.status).toBe(200);
+      const { path, draftId, type } = (await res.json()) as { path: string; draftId: string; type: string };
+      expect(type).toBe("page");
+      expect(path).toBe(`drafts/pages/${draftId}.md`);
+      expect(gh.repo.files().get(path)).not.toContain("draftParent");
+      expect(gh.repo.files().has(archived)).toBe(false);
+      expect(gh.repo.lastCommit().message).toBe("Republish as draft page: History");
+    });
+
+    it("is republished as a draft under its parent page while that page exists", async () => {
+      await gh.repo.write("content/pages/about/about.md", `---\ntitle: "About"\n---\n`);
+      const res = await actNested({ action: "redraft", path: archived, sha: await shaOf(archived) });
+      const { path } = (await res.json()) as { path: string };
+      expect(gh.repo.files().get(path)).toContain('draftParent: "about"');
+    });
+  });
+
   it("has no action for publishing in place: drafts are published from the drafts folder", async () => {
     const before = gh.repo.files().get(POST);
     expect((await act({ action: "publish", path: POST, sha: await shaOf(POST) })).status).toBe(400);
