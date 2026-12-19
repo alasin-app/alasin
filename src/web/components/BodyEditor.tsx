@@ -23,8 +23,8 @@ export function BodyEditor(props: {
   onAddPhotos: (target: ImageTarget) => void;
   /** A picture's text tapped. */
   onImageText: (target: ImageTarget, title: string) => void;
-  /** A table cell tapped. */
-  onTableCell: (cell: TableCellState) => void;
+  /** The table cell being edited changed (null: none). */
+  onTableCell: (cell: TableCellState | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditor | null>(null);
@@ -94,6 +94,8 @@ export function BodyEditor(props: {
       onAddPhotos: (target) => onAddPhotos.current(target),
       onImageText: (target, title) => onImageText.current(target, title),
       onTableCell: (cell) => onTableCell.current(cell),
+      cellLabel: (row, col) =>
+        row === 0 ? t("editor.tableHeaderCell", { col: String(col + 1) }) : t("editor.tableBodyCell", { row: String(row), col: String(col + 1) }),
     });
     editor.current = ed;
     props.onReady(ed);
