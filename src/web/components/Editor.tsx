@@ -116,6 +116,11 @@ const fileUrl = (source: EditSource, type: DraftKind) =>
 
 async function load(me: Me, source: EditSource): Promise<Loaded> {
   const site = await loadSite();
+  // An archived file isn't edited: it opens in its preview (the editor unmounts, so this never settles).
+  if (source.kind === "file" && source.path.startsWith(`${site.folders.archive}/`)) {
+    navigate({ name: "archived", path: source.path }, { replace: true });
+    return new Promise<never>(() => {});
+  }
   const type = source.kind === "draft" ? source.type : kindOf(site, source.path);
   const localId = localIdOf(source);
   let remote: { content: string; sha: string } | null = null;
