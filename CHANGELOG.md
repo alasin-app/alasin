@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.16.0](https://github.com/alasin-app/alasin/compare/v1.15.0...v1.16.0) (2026-12-19)
+
+
+### Features
+
+* **editor:** edit table cells in place with a table toolbar ([#521](https://github.com/alasin-app/alasin/issues/521)) ([bcab3fb](https://github.com/alasin-app/alasin/commit/bcab3fbc8e9c388c3a7cea0fe4af301069aa4360))
+* open an archived post or page straight in its preview ([#518](https://github.com/alasin-app/alasin/issues/518)) ([91984d4](https://github.com/alasin-app/alasin/commit/91984d460817ca11d0ee151932ed09af2713ba37)), closes [#504](https://github.com/alasin-app/alasin/issues/504)
+* preview an archived page or post ([#514](https://github.com/alasin-app/alasin/issues/514)) ([abb5a8e](https://github.com/alasin-app/alasin/commit/abb5a8e9b508d6c0c3f891bed49299af1ec93280))
+
+
+### Bug Fixes
+
+* remove the unused [preview] css_url option ([#517](https://github.com/alasin-app/alasin/issues/517)) ([e9c6255](https://github.com/alasin-app/alasin/commit/e9c62553f6a0b7eeac45683b060407ed7e1ed73d)), closes [#516](https://github.com/alasin-app/alasin/issues/516)
+
 ## [1.15.0](https://github.com/alasin-app/alasin/compare/v1.14.1...v1.15.0) (2026-12-19)
 
 
