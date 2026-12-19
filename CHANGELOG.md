@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/alasin-app/alasin/compare/v1.14.1...v1.15.0) (2026-12-19)
+
+
+### Features
+
+* **editor:** show and edit Markdown tables in rich mode ([#507](https://github.com/alasin-app/alasin/issues/507)) ([2927c69](https://github.com/alasin-app/alasin/commit/2927c69bda3b2f90ac5cd5e30cc59e893653ba3a)), closes [#440](https://github.com/alasin-app/alasin/issues/440)
+
 ## [1.14.1](https://github.com/alasin-app/alasin/compare/v1.14.0...v1.14.1) (2026-12-09)
 
 

@@ -1,5 +1,9 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.15.0 (19 December 2026)
+
+- **Tables.** Tables in your posts and pages now show as tables while you write. Tap a cell to change its text, add, move or remove rows and columns, or set how a column is aligned. The new table button in the toolbar adds a table.
+
 ## 1.14.0 (8 December 2026)
 
 - **Files in Media.** *Media* shows attached files on their own, apart from the photos, with which ones posts and pages link to. Files nothing links to can be moved to the Bin and recovered from there.
