@@ -3,7 +3,7 @@
 
 import { bundleSrc, imageSrc } from "../lib/image-src";
 import { useEffect, useRef } from "preact/hooks";
-import type { ImageTarget, MarkdownEditor } from "../editor/markdown-editor";
+import type { ImageTarget, MarkdownEditor, TableCellState } from "../editor/markdown-editor";
 import { t } from "../lib/i18n";
 import { settings } from "../lib/settings";
 import type { SiteSettings } from "../lib/site";
@@ -23,6 +23,8 @@ export function BodyEditor(props: {
   onAddPhotos: (target: ImageTarget) => void;
   /** A picture's text tapped. */
   onImageText: (target: ImageTarget, title: string) => void;
+  /** A table cell tapped. */
+  onTableCell: (cell: TableCellState) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<MarkdownEditor | null>(null);
@@ -31,10 +33,12 @@ export function BodyEditor(props: {
   const onFiles = useRef(props.onFiles);
   const onAddPhotos = useRef(props.onAddPhotos);
   const onImageText = useRef(props.onImageText);
+  const onTableCell = useRef(props.onTableCell);
   onChange.current = props.onChange;
   onFiles.current = props.onFiles;
   onAddPhotos.current = props.onAddPhotos;
   onImageText.current = props.onImageText;
+  onTableCell.current = props.onTableCell;
   /** Value and mode at the time CodeMirror finishes loading. */
   /**
    * Texts the editor itself reported while the app's state catches up. Typing
@@ -76,6 +80,8 @@ export function BodyEditor(props: {
         makeGallery: t("editor.makeGallery"),
         imageText: t("editor.imageText"),
         addText: t("editor.addImageText"),
+        table: t("editor.table"),
+        editCell: t("editor.editCell"),
       },
       resolveImage,
       resolveFile,
@@ -87,6 +93,7 @@ export function BodyEditor(props: {
       },
       onAddPhotos: (target) => onAddPhotos.current(target),
       onImageText: (target, title) => onImageText.current(target, title),
+      onTableCell: (cell) => onTableCell.current(cell),
     });
     editor.current = ed;
     props.onReady(ed);
