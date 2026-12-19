@@ -19,6 +19,7 @@ import { isUlid } from "../../shared/ulid";
 import type { AppEnv } from "../app";
 import { lockedBy } from "../lib/lock-check";
 import { refuseWithSubpages } from "../lib/page-tree";
+import { readDraftPages } from "../lib/publish-drafts";
 import { logError } from "../lib/log";
 import { ConflictError, Repo } from "../lib/repo";
 import { getUserToken } from "../session";
@@ -80,6 +81,15 @@ bin.post("/delete", async (c) => {
   if (!file) return c.json({ error: "not_found", message: "This file no longer exists." }, 404);
   const refused = await refuseWithSubpages(c, repo, path);
   if (refused) return refused;
+  // Not a draft page that other drafts go under: they'd be left without their parent.
+  if (what.kind === "page" && what.draftId) {
+    const below = (await readDraftPages(repo, config)).filter((d) => d.info.parentDraft === what.draftId);
+    if (below.length) {
+      const names = below.map((d) => `"${d.info.title || d.id}"`).join(", ");
+      const n = below.length;
+      return c.json({ error: "has_subpages", message: `${n} ${n === 1 ? "draft is" : "drafts are"} under this page: ${names}. Move or delete ${n === 1 ? "it" : "them"} first.` }, 409);
+    }
+  }
   const target = `${config.bin.dir}/${path}`;
   try {
     await repo.commit(

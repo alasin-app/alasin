@@ -115,15 +115,18 @@ export class Repo {
   }
 
   /** The files a commit changed, from the last commit on the branch that touched `path`; null if none did. */
-  async lastChangeOf(path: string): Promise<{ commit: string; files: { filename: string; status: string; previous_filename?: string }[] } | null> {
+  async lastChangeOf(path: string): Promise<{ commit: string; message: string; files: { filename: string; status: string; previous_filename?: string }[] } | null> {
     const { data: commits } = await this.request<{ sha: string }[]>(
       "GET",
       `/commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=1`,
     );
     const sha = commits?.[0]?.sha;
     if (!sha) return null;
-    const { data } = await this.request<{ files?: { filename: string; status: string; previous_filename?: string }[] }>("GET", `/commits/${sha}`);
-    return { commit: sha, files: data?.files ?? [] };
+    const { data } = await this.request<{ commit?: { message?: string }; files?: { filename: string; status: string; previous_filename?: string }[] }>(
+      "GET",
+      `/commits/${sha}`,
+    );
+    return { commit: sha, message: data?.commit?.message ?? "", files: data?.files ?? [] };
   }
 
   /**
