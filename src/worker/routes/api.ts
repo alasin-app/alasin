@@ -16,6 +16,7 @@ import { lifecycle } from "./lifecycle";
 import { locks } from "./locks";
 import { library } from "./library";
 import { mediaBin } from "./media-bin";
+import { publish } from "./publish";
 import { media } from "./media";
 import { site } from "./site";
 import { users } from "./users";
@@ -89,6 +90,7 @@ perSite.route("/locks", locks);
 perSite.route("/draft-media", media);
 perSite.route("/media", library);
 perSite.route("/media-bin", mediaBin);
+perSite.route("/publish", publish);
 perSite.route("/site", site);
 perSite.route("/users", users);
 

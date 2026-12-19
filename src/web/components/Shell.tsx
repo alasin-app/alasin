@@ -2,7 +2,7 @@
 // App frame: a sidebar split view on iPad and desktop, a tab bar on iPhone.
 
 import { siteLabel } from "../lib/current-site";
-import { ChevronRight, Ellipsis, FileText, House, Image, Newspaper, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Tags, Trash2, Users } from "lucide-preact";
+import { ChevronRight, Ellipsis, FileText, House, Image, Newspaper, PanelLeftClose, PanelLeftOpen, PenLine, Plus, Send, Tags, Trash2, Users } from "lucide-preact";
 import type { ComponentType } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { avatarUrl, type Me } from "../lib/api";
@@ -19,6 +19,8 @@ import { BinList } from "./BinList";
 import { CategoriesManager } from "./CategoriesManager";
 import { ArchivedView } from "./ArchivedView";
 import { Editor } from "./Editor";
+import { PublishSheet } from "./PublishSheet";
+import { publishables } from "../lib/publishables";
 import { settings } from "../lib/settings";
 import { AccountSheet } from "./AccountSheet";
 import { NavBar } from "./NavBar";
@@ -138,6 +140,9 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
   const title = current === "more" ? t("nav.more") : t(section?.label ?? "nav.home");
   const tabActive = (r: Section) => r === current || (r === "more" && MORE.includes(current));
   const create = (type: DraftKind) => navigate({ name: "editor", type, id: ulid() });
+  // Everything saved but not on the site: published together from the Publish sheet.
+  const toPublish = useMemo(() => publishables(content?.items ?? []).length, [content]);
+  const [publishOpen, setPublishOpen] = useState(false);
 
   return (
     <div class={`shell${route.name === "editor" || route.name === "file" || route.name === "archived" ? " editing" : ""}${collapsed ? " sidebar-collapsed" : ""}`}>
@@ -215,7 +220,7 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
               leading={<span class="nav-env"><EnvBadge /></span>}
               trailing={<AvatarButton me={props.me} onClick={() => setAccountOpen(true)} />}
             />
-            {/* New post / New page: both on Home and Drafts, the list's own one on Posts and Pages (whatever its tab or filter). */}
+            {/* New post / New page: both on Home and Drafts, the list's own one on Posts and Pages (whatever its tab or filter); Publish (n) on all four when something waits. */}
             {(current === "home" || current === "drafts" || current === "posts" || current === "pages") && (
               <div class="button-row">
                 {current !== "pages" && (
@@ -230,8 +235,15 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
                     {t("home.newPage")}
                   </button>
                 )}
+                {toPublish > 0 && (
+                  <button type="button" class="btn btn-tinted" onClick={() => setPublishOpen(true)}>
+                    <Send size={20} aria-hidden="true" />
+                    {t("publish.openButton", { n: String(toPublish) })}
+                  </button>
+                )}
               </div>
             )}
+            <PublishSheet me={props.me} open={publishOpen} onClose={() => setPublishOpen(false)} />
             {current === "more" ? (
               <ul class="grouped-list">
                 {MORE.map((r) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contentRoot } from "../../src/shared/content-root";
-import { buildIndex, changedPaths, imagesIn, INDEX_VERSION, itemFromFile, mediaUsage, plainText, reusable, settingsKey } from "../../src/web/lib/content-index";
+import { buildIndex, changedPaths, imagesIn, INDEX_VERSION, itemFromFile, mediaUsage, pendingPaths, plainText, reusable, settingsKey } from "../../src/web/lib/content-index";
+import { publishables } from "../../src/web/lib/publishables";
 
 const folders = { content: "content", posts: "content/posts", pages: "content/pages", drafts: "drafts", archive: "archive", bin: "bin" };
 const site = { folders, authorField: "author", authorIdField: "author_id", media: { publicUrl: "https://media.example.com/", contentPrefix: "/img/", browse: [""], byMonth: true } };
@@ -180,5 +181,29 @@ describe("authors in the index", () => {
     const text = `---\ntitle: "Food"\ndraftParent: "event2026"\n---\n`;
     expect(itemFromFile("drafts/pages/01JABCDEFGHJKMNPQRSTVWXYZ0.md", "s", text, site)).toMatchObject({ draftParent: "event2026" });
     expect(itemFromFile("drafts/posts/01JABCDEFGHJKMNPQRSTVWXYZ0.md", "s", text, site)).not.toHaveProperty("draftParent");
+  });
+});
+
+describe("pending changes and the Publish sheet", () => {
+  const ids = ["01JABCDEFGHJKMNPQRSTVWXYZ0", "01JABCDEFGHJKMNPQRSTVWXYZ1", "01JABCDEFGHJKMNPQRSTVWXYZ2", "01JABCDEFGHJKMNPQRSTVWXYZ3"] as const;
+  const items = [
+    itemFromFile("content/posts/trip.md", "s0", `---\ntitle: "Trip"\n---\n`, site)!,
+    itemFromFile(`drafts/posts/${ids[0]}.md`, "s1", `---\ntitle: "Trip"\ndraftId: "${ids[0]}"\ndraftOf: "content/posts/trip.md"\ndraftBase: "${"a".repeat(40)}"\n---\n`, site)!,
+    itemFromFile(`drafts/pages/${ids[1]}.md`, "s2", `---\ntitle: "Event"\ndraftId: "${ids[1]}"\ndraftReady: true\n---\n`, site)!,
+    itemFromFile(`drafts/pages/${ids[2]}.md`, "s3", `---\ntitle: "Venue"\ndraftId: "${ids[2]}"\ndraftParent: "draft:${ids[1]}"\n---\n`, site)!,
+    itemFromFile(`drafts/posts/${ids[3]}.md`, "s4", `---\ntitle: "Idea"\ndraftId: "${ids[3]}"\n---\n`, site)!,
+  ];
+
+  it("reads a draft with draftOf as a pending change of that file", () => {
+    expect(items[1]).toMatchObject({ state: "pending", draftOf: "content/posts/trip.md" });
+    expect(pendingPaths(items)).toEqual(new Set(["content/posts/trip.md"]));
+  });
+
+  it("offers pending changes checked, drafts only when ready, a draft page with the pages under it", () => {
+    expect(publishables(items).map((p) => [p.kind, p.item.title, p.under, p.checked])).toEqual([
+      ["change", "Trip", 0, true],
+      ["draft", "Event", 1, true],
+      ["draft", "Idea", 0, false],
+    ]);
   });
 });

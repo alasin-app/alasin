@@ -89,6 +89,24 @@ interface Loaded {
   notice: "restored" | "conflict" | null;
   /** The GitHub version, when it differs from unsaved changes on this device. */
   remote?: { content: string; sha: string };
+  /** A published post or page: the version on the site (what `sha` is when it has no pending change). */
+  published?: { content: string; sha: string };
+  /** Its pending change (saved, not published): the draft ID and the published version it was made from. */
+  pending?: { id: string; base: string };
+}
+
+/** What POST /api/publish answers. */
+export interface PublishAnswer {
+  commit?: string;
+  published: { kind: "change" | "draft"; type: DraftKind; id: string; title: string; path: string }[];
+  held: { kind: "change" | "draft"; id: string; error: string; message: string }[];
+}
+
+/** What GET /api/content/file answers. */
+interface FileAnswer {
+  content: string;
+  sha: string;
+  pending?: { id: string; content: string; sha: string; base: string };
 }
 
 type Status = "idle" | "saving" | "saved" | "publishing" | "error";
@@ -155,8 +173,14 @@ async function load(me: Me, source: EditSource): Promise<Loaded> {
   const type = source.kind === "draft" ? source.type : kindOf(site, source.path);
   const localId = localIdOf(source);
   let remote: { content: string; sha: string } | null = null;
+  // A published file: edited is its pending change if it has one, else the version on the site.
+  let extra: Pick<Loaded, "published" | "pending"> = {};
   try {
-    remote = await api<{ content: string; sha: string }>(fileUrl(source, type));
+    const answer = await api<FileAnswer>(fileUrl(source, type));
+    remote = answer.pending ? { content: answer.pending.content, sha: answer.pending.sha } : answer;
+    if (source.kind === "file") {
+      extra = { published: { content: answer.content, sha: answer.sha }, ...(answer.pending ? { pending: { id: answer.pending.id, base: answer.pending.base } } : {}) };
+    }
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 404)) throw err;
   }
@@ -166,11 +190,11 @@ async function load(me: Me, source: EditSource): Promise<Loaded> {
 
   if (remote && local && local.content !== remote.content) {
     if (local.baseSha === remote.sha) {
-      return { site, type, doc: fromText(local.content), sha: remote.sha, savedContent: remote.content, notice: "restored" };
+      return { site, type, doc: fromText(local.content), sha: remote.sha, savedContent: remote.content, notice: "restored", ...extra };
     }
-    return { site, type, doc: fromText(local.content), sha: local.baseSha, savedContent: local.savedContent, notice: "conflict", remote };
+    return { site, type, doc: fromText(local.content), sha: local.baseSha, savedContent: local.savedContent, notice: "conflict", remote, ...extra };
   }
-  if (remote) return { site, type, doc: fromText(remote.content), sha: remote.sha, savedContent: remote.content, notice: null };
+  if (remote) return { site, type, doc: fromText(remote.content), sha: remote.sha, savedContent: remote.content, notice: null, ...extra };
   if (local) {
     // Saved to GitHub from this device before, but gone now: find out where it went.
     let fate: Fate | undefined;
@@ -201,9 +225,11 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const { me, source } = props;
   const isDraft = source.kind === "draft";
   const localId = localIdOf(source);
-  /** Photos are uploaded under the draft's ID, or for a published file under an ID for this editing session. */
-  const uploadId = useMemo(() => (source.kind === "draft" ? source.id : ulid()), []);
+  /** For a published file: an ID for this editing session, which becomes its pending change's when first saved. */
+  const sessionId = useMemo(() => (source.kind === "draft" ? source.id : ulid()), []);
   const [state, setState] = useState<Loaded | null>(null);
+  /** Photos are uploaded under the draft's ID: a pending change's own, or this session's. */
+  const uploadId = state?.pending?.id ?? sessionId;
   const type: DraftKind = state?.type ?? (source.kind === "draft" ? source.type : "post");
   /** Bumped to read the file again (after taking over editing from someone else). */
   const [reload, setReload] = useState(0);
@@ -218,7 +244,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const [takeOverOpen, setTakeOverOpen] = useState(false);
   /** The menu of a published file, and the action waiting for confirmation. */
   const [menuOpen, setMenuOpen] = useState(false);
-  const [confirm, setConfirm] = useState<"unpublish" | "archive" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"unpublish" | "archive" | "delete" | "discardChanges" | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   /** Bumped when a page couldn't be moved: the parent picker shows its parent again. */
@@ -268,12 +294,14 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const publishedItems = useMemo(() => siteContent?.items.filter((i) => i.state === "published") ?? [], [siteContent]);
   const draftPages = useMemo(() => siteContent?.items.filter((i) => i.state === "draft" && i.kind === "page") ?? [], [siteContent]);
   const mediaUsed = useMemo(() => (siteContent ? mediaUsage(siteContent) : null), [siteContent]);
-  const knownTags = useMemo(() => valueCounts(siteContent?.items ?? [], (i) => i.tags), [siteContent]);
+  /** Posts and pages once each: a pending change isn't another one. */
+  const countedItems = useMemo(() => siteContent?.items.filter((i) => i.state !== "pending") ?? [], [siteContent]);
+  const knownTags = useMemo(() => valueCounts(countedItems, (i) => i.tags), [countedItems]);
   // Everyone who has written (one entry per person, most posts first), then the users who haven't yet.
   const knownAuthors = useMemo(() => {
     const site = state?.site;
     if (!site) return [];
-    const items = siteContent?.items ?? [];
+    const items = countedItems;
     const out = new Map<string, { name: string; authorId: string }>();
     for (const { value: key } of valueCounts(items, (i) => authorKey(i, site))) {
       const i = items.find((x) => authorKey(x, site) === key)!;
@@ -285,7 +313,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
       if (!out.has(key)) out.set(key, { name: u.name || u.login, authorId: u.login });
     }
     return [...out].map(([key, a]) => ({ key, ...a }));
-  }, [siteContent, state?.site]);
+  }, [countedItems, state?.site]);
 
   const uploading = uploads.some((u) => u.state === "processing" || u.state === "uploading");
   const [draftImages, setDraftImages] = useState<{ file: string; url: string; thumb: string }[] | null>(null);
@@ -561,17 +589,25 @@ export function Editor(props: { me: Me; source: EditSource }) {
     return true;
   };
 
-  const save = async (opts: { overwrite?: boolean } = {}): Promise<string | null> => {
+  /** `base`: a pending change made from another version of the published file is now of the current one (keeping it). */
+  const save = async (opts: { overwrite?: boolean; base?: string } = {}): Promise<string | null> => {
     if (!state || !canSave()) return null;
     setStatus("saving");
     setMessage(null);
     const { content: toSave, body, author } = prepareSave(state.doc, state.site, { rich: mode === "rich", saved: state.savedContent, draft: isDraft });
     let sha = state.sha;
+    let pending = state.pending;
+    let published = state.published;
     try {
       if (opts.overwrite) {
-        sha = (await api<{ sha: string }>(fileUrl(source, type))).sha;
+        const answer = await api<FileAnswer>(fileUrl(source, type));
+        sha = answer.pending?.sha ?? answer.sha;
+        if (source.kind === "file") {
+          pending = answer.pending ? { id: answer.pending.id, base: answer.pending.base } : undefined;
+          published = { content: answer.content, sha: answer.sha };
+        }
       }
-      let saved = toSave;
+      const saved = toSave;
       if (source.kind === "draft") {
         const res = await api<{ sha: string }>(fileUrl(source, type), {
           method: "PUT",
@@ -579,31 +615,17 @@ export function Editor(props: { me: Me; source: EditSource }) {
         });
         sha = res.sha;
       } else {
-        // The address or date changed: the url field follows (if the site keeps one).
-        const before = state.doc.raw ? (JSON.parse(state.doc.raw.formFields) as DraftForm) : null;
-        const res = await api<{ sha: string; content: string; path: string }>("/api/content/file", {
+        // A published post or page: saved as its pending change, published only with Publish.
+        // (A new address or date moves it then.)
+        // After reading it again (overwrite), what's there now: its pending change, or none.
+        const id = pending?.id ?? uploadId;
+        const base = opts.base ?? pending?.base ?? published!.sha;
+        const res = await api<{ sha: string; id: string }>("/api/content/pending", {
           method: "PUT",
-          body: {
-            path: source.path,
-            content: toSave,
-            sha,
-            day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined,
-            updateUrl: !!before && (before.slug !== state.doc.form.slug || before.date !== state.doc.form.date),
-            editId: uploadId,
-            lockId: lock.lockId,
-          },
+          body: { path: source.path, id, content: toSave, sha: pending ? sha : null, base, lockId: lock.lockId },
         });
-        // The Worker sets lastmod and turns new photos' addresses into public ones.
         sha = res.sha;
-        saved = res.content;
-        if (res.path !== source.path) {
-          // Renamed to match the new address or date: continue editing it there.
-          await deleteLocalDraft(me.user.id, type, localId);
-          await putLocalDraft({ uid: me.user.id, type, id: `file:${res.path}`, content: saved, baseSha: sha, savedContent: saved });
-          setStatus("saved");
-          navigate({ name: "file", path: res.path }, { replace: true });
-          return sha;
-        }
+        pending = { id: res.id, base };
       }
       setState((s) => {
         if (!s) return s;
@@ -617,6 +639,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
           savedContent: saved,
           notice: null,
           remote: undefined,
+          ...(source.kind === "file" ? { pending, published } : {}),
         };
       });
       await putLocalDraft({ uid: me.user.id, type, id: localId, content: saved, baseSha: sha, savedContent: saved });
@@ -661,12 +684,80 @@ export function Editor(props: { me: Me; source: EditSource }) {
     }
   };
 
+  /**
+   * Publishes the changes to a published post or page: saved first if there
+   * are unsaved ones, then its pending change goes on the site (POST
+   * /api/publish, the same as the Publish sheet, for this one item).
+   */
+  const publishChange = async () => {
+    if (!state || source.kind !== "file" || !state.published || !canSave()) return;
+    // Unsaved changes go with it, in the same commit, rather than being saved first.
+    const text = unsaved || !state.pending ? prepareSave(state.doc, state.site, { rich: mode === "rich", saved: state.savedContent, draft: false }).content : undefined;
+    setStatus("publishing");
+    setMessage(null);
+    try {
+      const res = await api<PublishAnswer>("/api/publish", {
+        method: "POST",
+        body: {
+          items: [
+            {
+              kind: "change",
+              path: source.path,
+              id: state.pending?.id ?? uploadId,
+              sha: state.pending ? state.sha : null,
+              base: state.pending?.base ?? state.published.sha,
+              content: text,
+              day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined,
+              lockId: lock.lockId,
+            },
+          ],
+        },
+      });
+      const held = res.held[0];
+      if (held) {
+        setStatus("error");
+        setMessage(held.message);
+        return;
+      }
+      await deleteLocalDraft(me.user.id, type, localId);
+      setPublished(res.published[0]!.path);
+    } catch (err) {
+      setStatus("error");
+      if (err instanceof NetworkError) setMessage(t("editor.offline"));
+      else setMessage(err instanceof ApiError ? err.message : t("error.generic"));
+    }
+  };
+
+  /** Drops the pending change: the editor shows the version on the site again. */
+  const discardChanges = async () => {
+    if (!state || source.kind !== "file" || !state.pending || !state.sha) return;
+    setStatus("saving");
+    setMessage(null);
+    try {
+      await api("/api/content/pending/discard", { method: "POST", body: { path: source.path, id: state.pending.id, sha: state.sha, lockId: lock.lockId } });
+      await deleteLocalDraft(me.user.id, type, localId);
+      setStatus("idle");
+      setReload((n) => n + 1);
+    } catch (err) {
+      setStatus("error");
+      if (err instanceof NetworkError) setMessage(t("editor.offline"));
+      else setMessage(err instanceof ApiError ? err.message : t("error.generic"));
+    }
+  };
+
   const useRemote = async () => {
     if (!state) return;
     try {
-      const remote = state.remote ?? (await api<{ content: string; sha: string }>(fileUrl(source, type)));
+      // A published file's latest: its pending change if it has one (from another device, too).
+      const answer = await api<FileAnswer>(fileUrl(source, type));
+      const latest: { content: string; sha: string } = answer.pending ?? answer;
+      const remote = state.remote ?? latest;
       const doc = parseDraft(remote.content, state.site) ?? state.doc;
-      setState({ ...state, doc, sha: remote.sha, savedContent: remote.content, notice: null, remote: undefined });
+      const fileState =
+        source.kind === "file"
+          ? { published: { content: answer.content, sha: answer.sha }, pending: answer.pending ? { id: answer.pending.id, base: answer.pending.base } : undefined }
+          : {};
+      setState({ ...state, doc, sha: remote.sha, savedContent: remote.content, notice: null, remote: undefined, ...fileState });
       await deleteLocalDraft(me.user.id, type, localId);
       setConflict(false);
       setStatus("idle");
@@ -746,9 +837,9 @@ export function Editor(props: { me: Me; source: EditSource }) {
 
   /** Moves a published file: unpublish (to a draft) or archive. */
   const lifecycle = async (action: "unpublish" | "archive") => {
-    if (!state || source.kind !== "file" || !state.sha) return;
-    if (unsaved) {
-      setMessage(t("editor.saveFirst"));
+    if (!state || source.kind !== "file" || !state.published) return;
+    if (state.pending || unsaved) {
+      setMessage(t("editor.publishOrDiscardFirst"));
       return;
     }
     setStatus("saving");
@@ -756,7 +847,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
     try {
       const res = await api<{ path: string; draftId?: string }>("/api/lifecycle", {
         method: "POST",
-        body: { action, path: source.path, sha: state.sha, lockId: lock.lockId, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined },
+        body: { action, path: source.path, sha: state.published.sha, lockId: lock.lockId, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined },
       });
       await deleteLocalDraft(me.user.id, type, localId);
       setStatus("saved");
@@ -772,10 +863,10 @@ export function Editor(props: { me: Me; source: EditSource }) {
 
   /** Moves a published page, and the pages under it, under another page (`parent`, its folder; "" for the top level). */
   const moveUnder = async (parent: string) => {
-    if (!state || source.kind !== "file" || !state.sha) return;
-    if (unsaved) {
+    if (!state || source.kind !== "file" || !state.published) return;
+    if (state.pending || unsaved) {
       setParentPickerKey((k) => k + 1);
-      setMessage(t("editor.saveFirst"));
+      setMessage(t("editor.publishOrDiscardFirst"));
       return;
     }
     setStatus("saving");
@@ -783,7 +874,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
     try {
       const res = await api<{ path: string; content: string; sha: string }>("/api/content/move", {
         method: "POST",
-        body: { path: source.path, sha: state.sha, parent, lockId: lock.lockId },
+        body: { path: source.path, sha: state.published.sha, parent, lockId: lock.lockId },
       });
       setStatus("saved");
       if (res.path === source.path) return;
@@ -806,11 +897,15 @@ export function Editor(props: { me: Me; source: EditSource }) {
       await discardMine();
       return;
     }
+    if (state.pending) {
+      setMessage(t("editor.publishOrDiscardFirst"));
+      return;
+    }
     setStatus("saving");
     setMessage(null);
     try {
       const path = source.kind === "draft" ? `${state.site.folders.drafts}/${type}s/${source.id}.md` : source.path;
-      await api("/api/bin/delete", { method: "POST", body: { path, sha: state.sha, lockId: lock.lockId } });
+      await api("/api/bin/delete", { method: "POST", body: { path, sha: state.published?.sha ?? state.sha, lockId: lock.lockId } });
       await deleteLocalDraft(me.user.id, type, localId);
       setStatus("saved");
       back();
@@ -905,9 +1000,15 @@ export function Editor(props: { me: Me; source: EditSource }) {
         ? state.savedContent === null
           ? t("editor.notSavedYet")
           : t("editor.unsavedChanges")
-        : savedAt
-          ? t("editor.savedAt", { time: savedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) })
-          : t("editor.savedOnGitHub");
+        : state.pending
+          ? t("editor.savedNotPublished")
+          : savedAt
+            ? t("editor.savedAt", { time: savedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) })
+            : t("editor.savedOnGitHub");
+  /** A published post or page with changes to publish: saved ones, or ones still only here. */
+  const hasChanges = source.kind === "file" && (!!state.pending || unsaved);
+  /** Its pending change was made from an older version of the published file (changed on GitHub or another device since). */
+  const pendingStale = !!state.pending && !!state.published && state.pending.base !== state.published.sha;
   // A draft whose address a published post or page already has: publishing it would fail.
   // Pages under a parent page (`{parent}`): a draft page chooses its parent, the folder of another page.
   // A published page moves under another one at once (see moveUnder).
@@ -966,7 +1067,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
           >
             {isDraft ? t("editor.saveDraft") : t("editor.save")}
           </button>
-          {isDraft && (
+          {(isDraft || hasChanges) && (
           <button
             type="button"
             class="btn btn-filled btn-small"
@@ -1042,6 +1143,33 @@ export function Editor(props: { me: Me; source: EditSource }) {
         </div>
       )}
       {state.notice === "restored" && !conflict && <p class="banner banner-info editor-banner">{t("editor.restored")}</p>}
+      {state.pending && !pendingStale && (
+        <div class="banner banner-info editor-banner" role="status">
+          <div>
+            <p>{t("editor.pendingNote")}</p>
+            <div class="banner-actions">
+              <button type="button" class="btn btn-plain btn-small destructive" disabled={readOnly || status === "saving" || status === "publishing"} onClick={() => setConfirm("discardChanges")}>
+                {t("editor.discardChanges")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {pendingStale && (
+        <div class="banner banner-error editor-banner" role="alert">
+          <div>
+            <p>{t("editor.pendingStale")}</p>
+            <div class="banner-actions">
+              <button type="button" class="btn btn-tinted btn-small" disabled={readOnly || status === "saving"} onClick={() => void save({ base: state.published!.sha })}>
+                {t("editor.keepMyChanges")}
+              </button>
+              <button type="button" class="btn btn-plain btn-small destructive" disabled={readOnly || status === "saving"} onClick={() => setConfirm("discardChanges")}>
+                {t("editor.discardChanges")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {message && (
         <p class="banner banner-error editor-banner" role="alert">
           {message}
@@ -1289,6 +1417,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         actions={[
+          ...(state.pending ? [{ label: t("editor.discardChanges"), destructive: true, onSelect: () => setConfirm("discardChanges") }] : []),
           ...(!isDraft
             ? [
                 { label: t("editor.unpublish"), onSelect: () => setConfirm("unpublish") },
@@ -1319,7 +1448,13 @@ export function Editor(props: { me: Me; source: EditSource }) {
         }
         actions={
           confirm
-            ? [{ label: confirm === "delete" && neverSaved ? t("editor.discard") : t(`editor.${confirm}`), destructive: true, onSelect: () => void (confirm === "delete" ? moveToBin() : lifecycle(confirm)) }]
+            ? [
+                {
+                  label: confirm === "delete" && neverSaved ? t("editor.discard") : t(`editor.${confirm}`),
+                  destructive: true,
+                  onSelect: () => void (confirm === "delete" ? moveToBin() : confirm === "discardChanges" ? discardChanges() : lifecycle(confirm)),
+                },
+              ]
             : []
         }
         cancelLabel={t("common.cancel")}
@@ -1337,9 +1472,11 @@ export function Editor(props: { me: Me; source: EditSource }) {
       <ActionSheet
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
-        title={t("editor.publishTitle", { title: f.title.trim() })}
+        title={t(isDraft ? "editor.publishTitle" : "editor.publishChangesTitle", { title: f.title.trim() })}
         message={
-          subDrafts.length
+          !isDraft
+            ? t("editor.publishChangesMessage")
+            : subDrafts.length
             ? t("editor.publishMessageTree", { n: String(subDrafts.length) })
             : t(type === "post" ? "editor.publishMessagePost" : "editor.publishMessagePage")
         }
@@ -1349,7 +1486,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
                 { label: t("editor.publishTree", { n: String(subDrafts.length) }), onSelect: () => void publish(true) },
                 { label: t("editor.publishPageOnly"), onSelect: () => void publish() },
               ]
-            : [{ label: t("editor.publish"), onSelect: () => void publish() }]
+            : [{ label: t("editor.publish"), onSelect: () => void (isDraft ? publish() : publishChange()) }]
         }
         cancelLabel={t("common.cancel")}
       />
@@ -1457,6 +1594,14 @@ export function Editor(props: { me: Me; source: EditSource }) {
                 <label class="row row-check">
                   <span class="row-label">{t("editor.showInMenu")}</span>
                   <input type="checkbox" checked={!f.menuHidden} onChange={() => setForm({ menuHidden: !f.menuHidden })} />
+                </label>
+              </li>
+            )}
+            {isDraft && (
+              <li>
+                <label class="row row-check">
+                  <span class="row-label">{t("editor.readyToPublish")}</span>
+                  <input type="checkbox" checked={f.ready} onChange={() => setForm({ ready: !f.ready })} />
                 </label>
               </li>
             )}

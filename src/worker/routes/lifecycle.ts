@@ -25,6 +25,7 @@ import { draftPath } from "./drafts";
 import { lockedBy } from "../lib/lock-check";
 import { archivedOrigin, publishedKind } from "../lib/content-paths";
 import { menuAncestors, refuseWithSubpages, withMenuEntry } from "../lib/page-tree";
+import { refuseWithPending } from "../lib/pending";
 
 const ACTIONS = ["unpublish", "archive", "republish"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -72,7 +73,7 @@ lifecycle.post("/", async (c: Context<AppEnv>) => {
   const info = draftInfo(file.content);
   if (!info) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
   if (action !== "republish") {
-    const refused = await refuseWithSubpages(c, repo, path);
+    const refused = (await refuseWithSubpages(c, repo, path)) ?? (await refuseWithPending(c, repo, [path]));
     if (refused) return refused;
   }
   const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;

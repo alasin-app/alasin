@@ -59,6 +59,16 @@ describe("draft model", () => {
     expect(serializeDraft({ ...doc, form: { ...doc.form, title: "Q" } }, site)).not.toContain("menuHidden");
   });
 
+  it("writes draftReady on a draft marked ready to publish, never on a published file", () => {
+    const doc = parseDraft(`---\ntitle: "P"\ndraftId: "${ID}"\n---\n\nBody\n`, site)!;
+    expect(doc.form.ready).toBe(false);
+    const ready = serializeDraft({ ...doc, form: { ...doc.form, ready: true } }, site);
+    expect(ready).toContain("draftReady: true");
+    expect(parseDraft(ready, site)!.form.ready).toBe(true);
+    const published = parseDraft(`---\ntitle: "P"\n---\n\nText\n`, site)!;
+    expect(serializeDraft({ ...published, form: { ...published.form, ready: true } }, site, { draft: false })).not.toContain("draftReady");
+  });
+
   it("creates new drafts with a UTC date and the author, without a draft key (the folder makes it a draft)", () => {
     const doc = newDraft(ID, site, new Date("2026-10-15T11:05:30Z"));
     doc.form.title = "Hello";
