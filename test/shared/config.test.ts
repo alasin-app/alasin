@@ -52,6 +52,11 @@ describe("config schema", () => {
     expect(() => parseConfig({ ...testConfig, users: { allow: [{ login: "a", id: 1 }] } })).toThrow(/users/);
   });
 
+  it("still loads a file with the removed [preview] table, ignoring it", () => {
+    const config = parseConfig({ ...testConfig, preview: { css_url: "https://www.example.com/css/main.css" } });
+    expect("preview" in config).toBe(false);
+  });
+
   it("keeps the drafts directory outside the content directories", () => {
     expect(parseConfig({ ...testConfig, drafts: { dir: "unpublished" } }).drafts.dir).toBe("unpublished");
     expect(() => parseConfig({ ...testConfig, drafts: { dir: "content/posts/drafts" } })).toThrow(/posts_dir/);

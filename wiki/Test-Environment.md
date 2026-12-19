@@ -46,8 +46,8 @@ It's finished when the last line is `✓ <alasin>-dev: deployed`.
 **Step 6, check the result:**
 
 1. **The builds:** Cloudflare dashboard → **Workers & Pages → `<site>`** → **Deployments**: `dev`'s build is a version with the `dev` alias. It should succeed within a few minutes.
-2. **The test site:** open the dev site's address printed in step 5. It shows the sample posts with photos, and *About* and *Credits* in its menu; *About* lists its two sub-pages.
-3. **The dev app:** open `https://<alasin>-dev.<your subdomain>.workers.dev` (also listed in the dashboard). Sign in. It shows the **DEV** badge and the sample content: five posts by two authors, *About* with two sub-pages, a draft post with its photo and a draft page, *An older trip* under *Archived*, *A deleted post* in the Bin, the categories, and in *Media* one photo under *Orphaned*.
+2. **The test site:** open the dev site's address printed in step 5. It shows the sample posts with photos, and *About*, *Trails* (a table) and *Credits* in its menu; *About* lists its two sub-pages.
+3. **The dev app:** open `https://<alasin>-dev.<your subdomain>.workers.dev` (also listed in the dashboard). Sign in. It shows the **DEV** badge and the sample content: five posts by two authors, *About* with two sub-pages, *Trails* with a table, a draft post with its photo and a draft page, *An older trip* under *Archived*, *A deleted post* in the Bin, the categories, and in *Media* one photo under *Orphaned*.
 
 Optionally, give the dev GitHub App its own logo: [`icons/alasin-logo-512-dev.png`](https://github.com/alasin-app/alasin/blob/main/icons/alasin-logo-512-dev.png).
 

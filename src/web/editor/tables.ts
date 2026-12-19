@@ -53,7 +53,7 @@ export interface TableTarget {
   col: number;
 }
 
-/** What the cell sheet shows about a cell. */
+/** What the table toolbar needs to know about a cell. */
 export interface TableCellInfo {
   row: number;
   col: number;
@@ -206,7 +206,7 @@ function rewriteColumns(table: TableBlock, edit: (cells: string[], delimiter: bo
   return { from: table.from, to: table.to, insert: lines.join("\n") };
 }
 
-/** The result of a row or column action: the text change, and the cell to go on editing (null: none). */
+/** The result of a row or column action: the text change, and the cell to go on editing (null: none, the table is gone). */
 export interface TableEdit {
   change: TextChange;
   next: { row: number; col: number } | null;
@@ -238,7 +238,8 @@ export function tableActionAt(text: string, target: TableTarget, action: TableAc
     }
     case "deleteRow":
       if (row === 0) return null;
-      return { change: { from: line.from - 1, to: line.to, insert: "" }, next: null };
+      // Go on in the row that takes its place, or the one above after the last.
+      return { change: { from: line.from - 1, to: line.to, insert: "" }, next: { row: Math.min(row, table.rows.length - 1), col } };
     case "colLeft":
     case "colRight": {
       const at = action === "colLeft" ? col : col + 1;
@@ -246,7 +247,7 @@ export function tableActionAt(text: string, target: TableTarget, action: TableAc
     }
     case "deleteCol":
       if (table.cols < 2) return null;
-      return { change: rewriteColumns(table, (cells) => cells.filter((_, k) => k !== col)), next: null };
+      return { change: rewriteColumns(table, (cells) => cells.filter((_, k) => k !== col)), next: { row, col: Math.min(col, table.cols - 2) } };
     case "alignNone":
     case "alignLeft":
     case "alignCenter":
@@ -273,6 +274,20 @@ export function nextCell(table: TableBlock, target: TableTarget): { row: number;
   if (target.col + 1 < table.cols) return { row: target.row, col: target.col + 1 };
   if (target.row + 1 <= table.rows.length) return { row: target.row + 1, col: 0 };
   return null;
+}
+
+/** The cell before `target`, row by row (null before the first). */
+export function prevCell(table: TableBlock, target: TableTarget): { row: number; col: number } | null {
+  if (target.col > 0) return { row: target.row, col: target.col - 1 };
+  if (target.row > 0) return { row: target.row - 1, col: table.cols - 1 };
+  return null;
+}
+
+/** A cell's text with the selection wrapped in markers (or a sample text, selected, where nothing is selected). */
+export function wrapText(value: string, start: number, end: number, before: string, after: string, sample: string): { value: string; start: number; end: number } {
+  const text = value.slice(start, end) || sample;
+  const from = start + before.length;
+  return { value: value.slice(0, start) + before + text + after + value.slice(end), start: from, end: from + text.length };
 }
 
 // ---------- Cell text as shown ----------

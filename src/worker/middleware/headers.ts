@@ -20,8 +20,7 @@ export function contentSecurityPolicy(configs: AlasinConfig | AlasinConfig[], st
 function basePolicy(configs: AlasinConfig[]): string {
   // i.ytimg.com: thumbnails of YouTube videos, previewed in the editor.
   const imgSrc = new Set(["'self'", "blob:", "data:", ...configs.map((c) => new URL(c.media.public_url).origin), "https://i.ytimg.com"]);
-  const styleSrc = new Set(["'self'", ...configs.flatMap((c) => (c.preview.css_url ? [new URL(c.preview.css_url).origin] : []))]);
-  const key = `${[...imgSrc].join(" ")}|${[...styleSrc].join(" ")}`;
+  const key = [...imgSrc].join(" ");
   let csp = cspCache.get(key);
   if (csp) return csp;
   csp = [
@@ -30,7 +29,7 @@ function basePolicy(configs: AlasinConfig[]): string {
     // browsers that can't encode WebP, e.g. all iOS browsers). It doesn't allow
     // JavaScript eval or inline scripts.
     "script-src 'self' 'wasm-unsafe-eval'",
-    `style-src ${[...styleSrc].join(" ")}`,
+    "style-src 'self'",
     `img-src ${[...imgSrc].join(" ")}`,
     "font-src 'self'",
     "connect-src 'self'",

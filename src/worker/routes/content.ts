@@ -39,6 +39,7 @@ import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import { isUlid } from "../../shared/ulid";
 import { contentRoot } from "../../shared/content-root";
 import { bundleImageType, isPlainPath } from "../../shared/bundle-files";
+import { archivedOrigin, publishedKind } from "../lib/content-paths";
 import { lockedBy } from "../lib/lock-check";
 import { logError } from "../lib/log";
 import { getUserToken } from "../session";
@@ -183,22 +184,15 @@ ${paths.map((_, i) => `      h${i}: history(first: 1, path: $h${i}) { ${fields} 
 /** Largest post or page accepted, in bytes (Markdown text; images are stored separately). */
 const MAX_FILE_BYTES = 1024 * 1024;
 
-/** The kind of a published post or page path, or null if it isn't one Alasin edits. */
-function publishedKind(config: AlasinConfig, path: string): "post" | "page" | null {
-  if (!path.endsWith(".md") || path.startsWith("/") || path.split("/").some((s) => s === ".." || s === "." || s === "")) return null;
-  if (path.startsWith(`${config.site.posts_dir}/`)) return "post";
-  if (path.startsWith(`${config.site.pages_dir}/`)) return "page";
-  return null;
-}
-
 async function repoFor(c: Context<AppEnv>): Promise<Repo> {
   const { github } = c.get("config");
   return new Repo(await getUserToken(c), github.owner, github.repo, github.branch);
 }
 
+// A published post or page, or (to preview, never to save) an archived one.
 content.get("/file", async (c) => {
   const path = c.req.query("path") ?? "";
-  if (!publishedKind(c.get("config"), path)) return c.json({ error: "not_found", message: "No such post or page." }, 404);
+  if (!publishedKind(c.get("config"), path) && !archivedOrigin(c.get("config"), path)) return c.json({ error: "not_found", message: "No such post or page." }, 404);
   const file = await (await repoFor(c)).getFile(path);
   if (!file) return c.json({ error: "not_found", message: "No such post or page." }, 404);
   return c.json({ path, content: file.content, sha: file.sha });

@@ -9,12 +9,13 @@
 import { ArrowDownUp, Check, ChevronDown, ChevronRight, RotateCw, Search as SearchIcon, Share, X } from "lucide-preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { categoryTree, isCategory } from "../../shared/categories";
-import { api, ApiError, avatarUrl, type Me } from "../lib/api";
+import { avatarUrl, type Me } from "../lib/api";
+import { rememberListSearch } from "../lib/archived";
 import { authorKey, authorName, authorUser } from "../lib/authors";
 import { type ContentItem, type ItemKind, valueCounts } from "../lib/content-index";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
 import { type ListParams, listSearch, parseListParams } from "../lib/list-params";
-import { hrefFor, linkHandler, navigate, replaceSearch, type Route, useSearch } from "../lib/router";
+import { hrefFor, linkHandler, replaceSearch, type Route, useSearch } from "../lib/router";
 import { createSearch, snippet } from "../lib/search";
 import type { SiteSettings } from "../lib/site";
 import { type Holder, lockKey, useLocks } from "../lib/edit-lock";
@@ -22,16 +23,23 @@ import { type LastUpdate, useLastUpdated } from "../lib/last-updated";
 import { useContent } from "../lib/use-content";
 import { pageTree } from "../lib/page-tree";
 import { PickerSheet } from "./PickerSheet";
-import { ActionSheet } from "./Sheet";
 
-/** Where a row leads; null while it can't be opened yet (archived items, the Bin). */
+/** Where a row leads; null for items in the Bin. */
 export function routeFor(item: ContentItem): Route | null {
   if (item.state === "draft" && item.draftId && item.path.endsWith(`/${item.draftId}.md`)) {
     return { name: "editor", type: item.kind, id: item.draftId };
   }
   // Published, or marked draft in the content folders.
   if (item.state === "published" || item.state === "draft") return { name: "file", path: item.path };
+  // Archived: read-only, with Republish and Delete.
+  if (item.state === "archived") return { name: "archived", path: item.path };
   return null;
+}
+
+/** Opens a row's page; an archived item's preview remembers the list's filters, to go back to. */
+function openRow(route: Route, e: MouseEvent) {
+  if (route.name === "archived") rememberListSearch(location.search);
+  linkHandler(route)(e);
 }
 
 function Highlighted(props: { text: string; query: string }) {
@@ -66,8 +74,6 @@ export function ContentRow(props: {
   updated?: LastUpdate;
   /** Who is editing it right now. */
   editing?: Holder;
-  /** For rows without a page of their own (archived): what tapping does. */
-  onActivate?: () => void;
   /** A page's level in the Pages tree: 0 at the top. */
   depth?: number;
 }) {
@@ -94,13 +100,9 @@ export function ContentRow(props: {
   return (
     <li>
       {route ? (
-        <a class={`row row-link ${indent.class}`} style={indent.style} href={hrefFor(route)} onClick={linkHandler(route)}>
+        <a class={`row row-link ${indent.class}`} style={indent.style} href={hrefFor(route)} onClick={(e) => openRow(route, e)}>
           {inner}
         </a>
-      ) : props.onActivate ? (
-        <button type="button" class={`row row-button-left ${indent.class}`} style={indent.style} onClick={props.onActivate}>
-          {inner}
-        </button>
       ) : (
         <div class={`row ${indent.class}`} style={indent.style}>
           {inner}
@@ -161,30 +163,6 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
     }
   };
   const [picker, setPicker] = useState<"categories" | "authors" | "tags" | null>(null);
-  /** An archived item waiting for "Republish" to be confirmed, and any error. */
-  const [republishing, setRepublishing] = useState<ContentItem | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const deleteArchived = async (item: ContentItem) => {
-    setActionError(null);
-    try {
-      await api("/api/bin/delete", { method: "POST", body: { path: item.path, sha: item.sha } });
-      refresh();
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : t("error.generic"));
-    }
-  };
-
-  const republish = async (item: ContentItem) => {
-    setActionError(null);
-    try {
-      const res = await api<{ path: string }>("/api/lifecycle", { method: "POST", body: { action: "republish", path: item.path, sha: item.sha } });
-      refresh();
-      navigate({ name: "file", path: res.path });
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : t("error.generic"));
-    }
-  };
   /** Years whose posts are shown; the current year to begin with. */
   const [openYears, setOpenYears] = useState<Set<string>>(() => new Set([String(new Date().getFullYear())]));
 
@@ -334,11 +312,6 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
           )}
         </div>
         {content.stale && <p class="banner editor-banner">{t("content.offline")}</p>}
-        {actionError && (
-          <p class="banner banner-error editor-banner" role="alert">
-            {actionError}
-          </p>
-        )}
       </div>
 
       {shown.length === 0 ? (
@@ -369,7 +342,6 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
                           site={site}
                           updated={updated.get(item.path)}
                           editing={locks.get(lockKey(item))}
-                          onActivate={item.state === "archived" ? () => setRepublishing(item) : undefined}
                         />
                       ))}
                     </ul>
@@ -388,27 +360,11 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
               depth={depth}
               updated={updated.get(item.path)}
               editing={locks.get(lockKey(item))}
-              onActivate={item.state === "archived" ? () => setRepublishing(item) : undefined}
             />
           ))}
         </ul>
       )}
 
-      <ActionSheet
-        open={republishing !== null}
-        onClose={() => setRepublishing(null)}
-        title={republishing ? t("content.republishTitle", { title: republishing.title }) : ""}
-        message={t("content.republishMessage")}
-        actions={
-          republishing
-            ? [
-                { label: t("content.republish"), onSelect: () => void republish(republishing) },
-                { label: t("editor.delete"), destructive: true, onSelect: () => void deleteArchived(republishing) },
-              ]
-            : []
-        }
-        cancelLabel={t("common.cancel")}
-      />
       <PickerSheet
         open={picker === "categories"}
         onClose={() => setPicker(null)}
