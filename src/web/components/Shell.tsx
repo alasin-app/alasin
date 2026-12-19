@@ -17,6 +17,7 @@ import { MyPosts } from "./MyPosts";
 import { UsersList } from "./UsersList";
 import { BinList } from "./BinList";
 import { CategoriesManager } from "./CategoriesManager";
+import { ArchivedView } from "./ArchivedView";
 import { Editor } from "./Editor";
 import { settings } from "../lib/settings";
 import { AccountSheet } from "./AccountSheet";
@@ -130,15 +131,16 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
   const { content } = useContent(props.me);
   const binPhotos = useMediaBin().images;
   const binCount = (content?.items.filter((i) => i.state === "bin").length ?? 0) + (binPhotos?.length ?? 0);
-  // The editor belongs to Drafts, a published file to Posts (or Pages).
-  const current: Section = route.name === "editor" ? "drafts" : route.name === "file" ? (route.path.includes("/pages/") ? "pages" : "posts") : route.name;
+  // The editor belongs to Drafts, a published or archived file to Posts (or Pages).
+  const current: Section =
+    route.name === "editor" ? "drafts" : route.name === "file" || route.name === "archived" ? (route.path.includes("/pages/") ? "pages" : "posts") : route.name;
   const section = SECTIONS.find((s) => s.route === current);
   const title = current === "more" ? t("nav.more") : t(section?.label ?? "nav.home");
   const tabActive = (r: Section) => r === current || (r === "more" && MORE.includes(current));
   const create = (type: DraftKind) => navigate({ name: "editor", type, id: ulid() });
 
   return (
-    <div class={`shell${route.name === "editor" || route.name === "file" ? " editing" : ""}${collapsed ? " sidebar-collapsed" : ""}`}>
+    <div class={`shell${route.name === "editor" || route.name === "file" || route.name === "archived" ? " editing" : ""}${collapsed ? " sidebar-collapsed" : ""}`}>
       <aside class="sidebar" aria-label={settings.appName}>
         <div class="sidebar-header">
           {collapsed ? (
@@ -204,6 +206,8 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
           <Editor key={route.id} me={props.me} source={{ kind: "draft", type: route.type, id: route.id }} />
         ) : route.name === "file" ? (
           <Editor key={route.path} me={props.me} source={{ kind: "file", path: route.path }} />
+        ) : route.name === "archived" ? (
+          <ArchivedView key={route.path} me={props.me} path={route.path} />
         ) : (
           <>
             <NavBar

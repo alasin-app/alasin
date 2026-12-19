@@ -42,6 +42,18 @@ describe("editing published posts", () => {
     expect((await call(`/api/content/file?path=${encodeURIComponent("content/posts/../../x.md")}`, { cookie })).status).toBe(404);
   });
 
+  it("opens an archived post to preview it, but doesn't save it", async () => {
+    const archived = `archive/${POST}`;
+    await gh.repo.write(archived, original);
+    expect((await open(archived)).content).toBe(original);
+    for (const path of ["archive/wrangler.md", `archive/${POST.replace("posts/", "posts/../../")}`, "archive/archive/x.md"]) {
+      expect((await call(`/api/content/file?path=${encodeURIComponent(path)}`, { cookie })).status).toBe(404);
+    }
+    const { sha } = await open(archived);
+    expect((await put({ path: archived, content: original.replace("Old", "New"), sha })).status).toBe(404);
+    expect(gh.repo.files().get(archived)).toBe(original);
+  });
+
   it("saves with lastmod updated, leaving the rest of the front matter as written", async () => {
     await gh.repo.write(POST, original);
     const { sha } = await open();
