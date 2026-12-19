@@ -123,10 +123,12 @@ try {
   expect(page("posts/trail-map/index.html").includes("trail-map.svg"), "sample: page bundle with its drawing");
   expect(!!page("pages/about/team/index.html") && !!page("pages/about/history/index.html"), "sample: page with two sub-pages");
   expect(page("pages/credits/index.html").includes("apple-blossoms.jpg"), "sample: credits page");
+  const trails = page("pages/trails/index.html");
+  expect(/<table[\s>]/.test(trails) && /text-align:\s*right/.test(trails) && trails.includes("Fell ridge"), "sample: trails page with an aligned table");
   const sampleMenu = menu(page("index.html"));
   expect(
-    ["/pages/about/", "/pages/about/ > /pages/about/team/", "/pages/about/ > /pages/about/history/", "/pages/credits/"].every((e) => sampleMenu.includes(e)) && !sampleMenu.includes("/pages/about/team/"),
-    `sample: About with Team and History under it, and Credits, in the menu: ${sampleMenu.join(", ")}`,
+    ["/pages/about/", "/pages/about/ > /pages/about/team/", "/pages/about/ > /pages/about/history/", "/pages/trails/", "/pages/credits/"].every((e) => sampleMenu.includes(e)) && !sampleMenu.includes("/pages/about/team/"),
+    `sample: About with Team and History under it, Trails and Credits, in the menu: ${sampleMenu.join(", ")}`,
   );
   expect(!!page("categories/forests/index.html") && !!page("categories/coast/index.html"), "sample: category pages");
   expect(!page("posts/shallow-water/index.html") && !page("posts/an-older-trip/index.html") && !page("posts/a-deleted-post/index.html"), "sample: drafts, archive and Bin not on the site");
