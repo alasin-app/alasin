@@ -3,8 +3,9 @@
 // An archived post or page, shown read-only so it can be judged before it is
 // republished or moved to the Bin (#504). It looks like the editor showing a
 // file someone else is editing, but takes no edit lock and keeps no copy on
-// the device: nothing here can be changed. Republish and Delete do what they
-// do from the list (lib/archived.ts).
+// the device: nothing here can be changed. Tapping an archived item in the
+// Pages or Posts list opens it here; Republish and Delete are here too
+// (lib/archived.ts).
 
 import { ChevronLeft } from "lucide-preact";
 import { useEffect, useState } from "preact/hooks";
