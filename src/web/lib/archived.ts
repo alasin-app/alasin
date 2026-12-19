@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// What can be done to an archived post or page, from the Pages or Posts list
-// and from its preview alike: republish it (back to its old address) or move
-// it to the Bin. The server makes the same checks for both.
+// What can be done to an archived post or page, from its preview: republish
+// it (back to its old address) or move it to the Bin.
 
 import { api } from "./api";
 
