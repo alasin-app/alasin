@@ -215,16 +215,21 @@ export function Shell(props: { me: Me; onLogout: () => void }) {
               leading={<span class="nav-env"><EnvBadge /></span>}
               trailing={<AvatarButton me={props.me} onClick={() => setAccountOpen(true)} />}
             />
-            {(current === "home" || current === "drafts") && (
+            {/* New post / New page: both on Home and Drafts, the list's own one on Posts and Pages (whatever its tab or filter). */}
+            {(current === "home" || current === "drafts" || current === "posts" || current === "pages") && (
               <div class="button-row">
-                <button type="button" class="btn btn-filled" onClick={() => create("post")}>
-                  <Plus size={20} aria-hidden="true" />
-                  {t("home.newPost")}
-                </button>
-                <button type="button" class="btn btn-tinted" onClick={() => create("page")}>
-                  <Plus size={20} aria-hidden="true" />
-                  {t("home.newPage")}
-                </button>
+                {current !== "pages" && (
+                  <button type="button" class="btn btn-filled" onClick={() => create("post")}>
+                    <Plus size={20} aria-hidden="true" />
+                    {t("home.newPost")}
+                  </button>
+                )}
+                {current !== "posts" && (
+                  <button type="button" class={`btn ${current === "pages" ? "btn-filled" : "btn-tinted"}`} onClick={() => create("page")}>
+                    <Plus size={20} aria-hidden="true" />
+                    {t("home.newPage")}
+                  </button>
+                )}
               </div>
             )}
             {current === "more" ? (
