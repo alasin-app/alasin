@@ -13,7 +13,7 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { defineLanguageFacet, Language, LanguageSupport, syntaxTree } from "@codemirror/language";
 import { GFM, parser as markdownParser } from "@lezer/markdown";
-import { Annotation, type ChangeSet, Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
+import { Annotation, Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -40,6 +40,7 @@ import {
 } from "./blocks";
 import {
   cellInfo,
+  cellMarkdown,
   cellRuns,
   cellText,
   findTables,
@@ -111,10 +112,10 @@ export interface EditorOptions {
 interface CellHandlers {
   /** A cell tapped. */
   open: (pos: number, row: number, col: number) => void;
-  /** The text typed in the cell being edited and not yet written, or null. */
-  draft: () => string | null;
+  /** Text typed in the cell being edited: written to the text at once. */
   input: (el: HTMLInputElement) => void;
   keydown: (e: KeyboardEvent) => void;
+  focus: () => void;
   blur: (e: FocusEvent) => void;
 }
 
@@ -549,6 +550,26 @@ class TableWidget extends WidgetType {
   override eq(o: TableWidget) {
     return o.table.from === this.table.from && o.text === this.text && o.active?.row === this.active?.row && o.active?.col === this.active?.col;
   }
+  /**
+   * Typing in the cell being edited writes it to the text at every key. The
+   * grid is kept as it is then, so the field keeps the focus and the cursor:
+   * only when nothing but that cell changed, to what its field shows.
+   */
+  override updateDOM(dom: HTMLElement, _view: EditorView, from: TableWidget): boolean {
+    const a = this.active;
+    const t = this.table;
+    const o = from.table;
+    if (!a || from.active?.row !== a.row || from.active.col !== a.col || o.from !== t.from || o.cols !== t.cols || o.rows.length !== t.rows.length) return false;
+    if (o.aligns.join() !== t.aligns.join()) return false;
+    for (let row = 0; row <= t.rows.length; row++) {
+      for (let col = 0; col < t.cols; col++) {
+        if (row === a.row && col === a.col) continue;
+        if (cellText(o, row, col) !== cellText(t, row, col)) return false;
+      }
+    }
+    const input = dom.querySelector<HTMLInputElement>(".cm-md-cell-input");
+    return !!input && cellMarkdown(input.value) === cellMarkdown(cellText(t, a.row, a.col));
+  }
   toDOM() {
     const { labels, cell: handlers } = this.opts;
     const t = this.table;
@@ -595,7 +616,7 @@ class TableWidget extends WidgetType {
     const input = document.createElement("input");
     input.type = "text";
     input.className = "cm-md-cell-input";
-    input.value = handlers.draft() ?? cellText(this.table, row, col);
+    input.value = cellText(this.table, row, col);
     input.size = Math.max(6, input.value.length + 1);
     input.setAttribute("autocapitalize", "sentences");
     input.setAttribute("enterkeyhint", "next");
@@ -606,6 +627,7 @@ class TableWidget extends WidgetType {
       handlers.input(input);
     });
     input.addEventListener("keydown", handlers.keydown);
+    input.addEventListener("focus", handlers.focus);
     input.addEventListener("blur", handlers.blur);
     return input;
   }
@@ -813,8 +835,10 @@ export interface MarkdownEditor {
   tableAction: (action: TableAction) => void;
   /** Wraps the selection in the cell being edited in markers. False if no cell is being edited. */
   wrapCell: (before: string, after: string, sample: string) => boolean;
-  /** Stops editing the table cell, keeping what was typed. */
+  /** Stops editing the table cell. */
   leaveTable: () => void;
+  /** Puts the focus back in the table cell being edited (from the table toolbar). */
+  focusCell: () => void;
   destroy: () => void;
 }
 
@@ -833,11 +857,9 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
   };
 
   // ---- The table cell being edited ----
-  // What is typed in a cell is written to the text when the cell is left (another
-  // cell, Enter, Tab, a table action, or focus going elsewhere), not at every key:
-  // writing redraws the table, which would take the focus from the field.
-  /** Text typed in the cell being edited, not yet written. */
-  let draft: string | null = null;
+  // Typing in a cell writes it to the text at every key, like typing anywhere
+  // else (saving, undo and the unsaved-changes dot see it at once); the table
+  // widget keeps its grid meanwhile (TableWidget.updateDOM).
   /** While the editor itself redraws the table, the field losing focus means nothing. */
   let busy = false;
   const quietly = (fn: () => void) => {
@@ -850,6 +872,8 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
   };
   const active = () => view.state.field(activeCell);
   const cellInput = () => view.contentDOM.querySelector<HTMLInputElement>(".cm-md-cell-input");
+  /** Whether the cell's field had the focus (to give it back if the table is redrawn under it). */
+  let cellFocused = false;
   /** Focuses the cell's field, its text selected (to type over) or the cursor at the end. */
   const focusCell = (select: boolean) => {
     const el = cellInput();
@@ -858,37 +882,21 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
     if (select) el.select();
     else el.setSelectionRange(el.value.length, el.value.length);
   };
-  /** Writes what was typed in the cell. Returns the change made, to map positions over. */
-  const commit = (): ChangeSet | null => {
-    const a = active();
-    const text = draft;
-    draft = null;
-    const change = a && text !== null ? setCellAt(view.state.doc.toString(), a, text) : null;
-    if (!change) return null;
-    const changes = view.state.changes(change);
-    quietly(() => view.dispatch({ changes, userEvent: "input" }));
-    return changes;
-  };
   const openCell = (pos: number, row: number, col: number, select: boolean) => {
     if (!rich || view.state.readOnly) return;
-    const changes = commit();
-    quietly(() => view.dispatch({ effects: setActiveCell.of({ pos: changes ? changes.mapPos(pos) : pos, row, col }) }));
+    quietly(() => view.dispatch({ effects: setActiveCell.of({ pos, row, col }) }));
     focusCell(select);
   };
-  /** Stops editing the cell: keeps or drops what was typed, and puts the cursor after the table or leaves the focus. */
-  const leaveTable = (how: { discard?: boolean; cursorAfter?: boolean } = {}) => {
-    if (how.discard) draft = null;
-    else commit();
+  /** Stops editing the cell: puts the cursor after the table, or leaves the focus where it is. */
+  const leaveTable = (cursorAfter = false) => {
     const a = active();
     if (!a) return;
     const table = tableAt(view.state.doc.toString(), a.pos);
-    quietly(() =>
-      view.dispatch({ effects: setActiveCell.of(null), ...(how.cursorAfter && table ? { selection: EditorSelection.cursor(table.to) } : {}) }),
-    );
-    if (how.cursorAfter) view.focus();
+    cellFocused = false;
+    quietly(() => view.dispatch({ effects: setActiveCell.of(null), ...(cursorAfter && table ? { selection: EditorSelection.cursor(table.to) } : {}) }));
+    if (cursorAfter) view.focus();
   };
   const tableAction = (action: TableAction) => {
-    commit();
     const a = active();
     const edit = a && tableActionAt(view.state.doc.toString(), a, action);
     if (!a || !edit) return focusCell(false);
@@ -903,13 +911,13 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
       }),
     );
     if (next) focusCell(false);
-    else view.focus();
+    else {
+      cellFocused = false;
+      view.focus();
+    }
   };
   /** Goes to another cell of the table being edited, or past the last one. */
   const move = (to: "next" | "prev" | "up" | "down" | "tab") => {
-    const a = active();
-    if (!a) return;
-    commit();
     const at = active();
     const table = at && tableAt(view.state.doc.toString(), at.pos);
     if (!at || !table) return;
@@ -923,7 +931,7 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
             : at.row < table.rows.length ? { row: at.row + 1, col: at.col } : null;
     if (next) return openCell(at.pos, next.row, next.col, true);
     // Enter after the last cell goes on writing after the table; Tab adds a row.
-    if (to === "next") leaveTable({ cursorAfter: true });
+    if (to === "next") leaveTable(true);
     else if (to === "tab") {
       tableAction("rowBelow");
       const now = active();
@@ -932,25 +940,42 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
   };
   const cellHandlers: CellHandlers = {
     open: (pos, row, col) => openCell(pos, row, col, false),
-    draft: () => draft,
-    input: (el) => (draft = el.value),
+    input(el) {
+      const a = active();
+      const change = a && setCellAt(view.state.doc.toString(), a, el.value);
+      if (change) quietly(() => view.dispatch({ changes: change, userEvent: "input.type" }));
+    },
     keydown(e) {
       if (e.isComposing) return;
+      // Alt+F10 goes to the table toolbar (as in other editors); Tab is taken for the next cell.
+      if (e.altKey && e.key === "F10") {
+        const button = document.querySelector<HTMLElement>("[data-table-bar] button:not(:disabled)");
+        if (button) {
+          e.preventDefault();
+          button.focus();
+        }
+        return;
+      }
       const key = e.key === "Tab" ? (e.shiftKey ? "prev" : "tab") : e.key === "Enter" ? "next" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "Escape" ? "escape" : null;
       if (!key) return;
       e.preventDefault();
-      if (key === "escape") leaveTable({ discard: true, cursorAfter: true });
+      e.stopPropagation();
+      if (key === "escape") leaveTable(true);
       else move(key);
     },
+    focus: () => (cellFocused = true),
     blur(e) {
+      // The editor itself redrawing the table: not the user leaving.
       if (busy) return;
-      // A sheet opened from the table toolbar (delete): the cell stays as it was until it closes.
-      if ((e.relatedTarget as HTMLElement | null)?.closest(".sheet-layer")) return;
-      commit();
-      // Focus gone elsewhere (not to another cell, the table toolbar or another app): editing ends.
+      const el = e.target as HTMLInputElement;
       setTimeout(() => {
-        const el = document.activeElement as HTMLElement | null;
-        if (!active() || !document.hasFocus() || el?.closest(".cm-md-cell-input, .sheet-layer, [data-table-bar]")) return;
+        const now = document.activeElement as HTMLElement | null;
+        if (!active() || !document.hasFocus() || now?.closest(".cm-md-cell-input")) return;
+        // The table toolbar or a sheet: the cell stays, without the focus.
+        if (now?.closest(".sheet-layer, [data-table-bar]")) return void (cellFocused = false);
+        // The table redrawn under the field (a photo finishing upload above it): the focus goes back.
+        if (!el.isConnected) return focusCell(false);
+        // Focus gone elsewhere (the text, another part of the page): editing ends.
         leaveTable();
       }, 0);
     },
@@ -1005,6 +1030,8 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
           if (u.docChanged) for (const target of targets) target.pos = u.changes.mapPos(target.pos);
           if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) opts.onChange(u.state.doc.toString());
           const a = u.state.field(activeCell);
+          // The table redrawn under the field being typed in (a photo finishing upload above it): the focus goes back.
+          if (a && u.docChanged && cellFocused && !busy && !document.activeElement?.classList.contains("cm-md-cell-input")) focusCell(false);
           if (a || u.startState.field(activeCell)) {
             const table = a && tableAt(u.state.doc.toString(), a.pos);
             const cell: TableCellState | null = a && table ? { target: { ...a }, info: cellInfo(table, a.row, a.col) } : null;
@@ -1031,13 +1058,10 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
       if (change) view.dispatch({ changes: change, annotations: External.of(true) });
     },
     setRich(next) {
-      commit();
       rich = next;
       view.dispatch({ effects: [live.reconfigure(next ? richExtensions(wopts) : []), setActiveCell.of(null)] });
     },
     setReadOnly(ro) {
-      // Someone else has the text now: what was typed in a cell isn't written.
-      if (ro) draft = null;
       quietly(() => view.dispatch({ effects: [lock.reconfigure(readOnlyExtensions(ro)), ...(ro ? [setActiveCell.of(null)] : [])] }));
     },
     wrap: (before, after, sample) => wrapSelection(view, before, after, sample),
@@ -1060,12 +1084,13 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
       const r = wrapText(el.value, el.selectionStart ?? end, el.selectionEnd ?? end, before, after, sample);
       el.value = r.value;
       el.size = Math.max(6, r.value.length + 1);
-      draft = r.value;
+      cellHandlers.input(el);
       el.focus();
       el.setSelectionRange(r.start, r.end);
       return true;
     },
     leaveTable: () => leaveTable(),
+    focusCell: () => focusCell(false),
     destroy() {
       view.destroy();
     },

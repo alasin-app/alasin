@@ -1083,9 +1083,8 @@ export function Editor(props: { me: Me; source: EditSource }) {
         </div>
         )}
 
-        {/* Both toolbars stay in view together. Tapping them keeps the focus in a table cell being edited,
-            except the Markdown switch: the cell's text is written as it loses the focus, before the switch. */}
-        <div class="editor-bars" onMouseDown={(e) => inCell && (e.target as HTMLElement).closest("button:not([data-leaves-cell])") && e.preventDefault()}>
+        {/* Both toolbars stay in view together. Tapping them keeps the focus in a table cell being edited. */}
+        <div class="editor-bars" onMouseDown={(e) => inCell && (e.target as HTMLElement).closest("button") && e.preventDefault()}>
         <div class={`toolbar${readOnly ? " is-disabled" : ""}`} role="toolbar" aria-label={t("editor.formatting")} {...(readOnly ? { inert: true } : {})}>
           <button type="button" onClick={() => format("bold")} aria-label={t("editor.bold")}>
             <Bold size={20} aria-hidden="true" />
@@ -1122,7 +1121,6 @@ export function Editor(props: { me: Me; source: EditSource }) {
           <button
             type="button"
             class="toolbar-end"
-            data-leaves-cell
             aria-pressed={mode === "markdown"}
             onClick={() => switchMode(mode === "rich" ? "markdown" : "rich")}
             aria-label={t("editor.editMarkdown")}
@@ -1157,7 +1155,18 @@ export function Editor(props: { me: Me; source: EditSource }) {
           />
         </div>
         {inCell && (
-          <div class="toolbar table-bar" role="toolbar" aria-label={t("editor.tableTools")} data-table-bar>
+          <div
+            class="toolbar table-bar"
+            role="toolbar"
+            aria-label={t("editor.tableTools")}
+            data-table-bar
+            // Reached from a cell with Alt+F10; Escape goes back to the cell.
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              editorRef.current?.focusCell();
+            }}
+          >
             <button type="button" onClick={() => tableAction("rowAbove")} disabled={tableCell.info.row === 0} aria-label={t("editor.tableRowAbove")} title={t("editor.tableRowAbove")}>
               <Rows2PlusTop size={20} aria-hidden="true" />
             </button>
