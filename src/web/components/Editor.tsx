@@ -7,7 +7,36 @@
 
 import { apiPath } from "../lib/current-site";
 import { imageSrc } from "../lib/image-src";
-import { Bold, Check, ChevronLeft, Ellipsis, FileCode, Heading2, ImageOff, ImagePlus, Italic, Link, List, Paperclip, Pencil, Quote, RotateCw, Table, TvMinimalPlay, X } from "lucide-preact";
+import {
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  Check,
+  ChevronLeft,
+  Columns2PlusLeft,
+  Columns2PlusRight,
+  Ellipsis,
+  FileCode,
+  Heading2,
+  ImageOff,
+  ImagePlus,
+  Italic,
+  Link,
+  List,
+  Paperclip,
+  Pencil,
+  Quote,
+  RotateCw,
+  Rows2PlusBottom,
+  Rows2PlusTop,
+  Table,
+  TextAlignCenter,
+  TextAlignEnd,
+  TextAlignStart,
+  Trash,
+  TvMinimalPlay,
+  X,
+} from "lucide-preact";
 import { PhotoError, photosMarkdown, processPhoto, uploadPhoto } from "../lib/photos";
 import { attachableType, uploadFile } from "../lib/files";
 import { fileLinkText, withoutLink } from "../lib/file-links";
@@ -216,8 +245,10 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const photoTarget = useRef<ImageTarget | null>(null);
   /** The picture whose text is being edited. */
   const [imageText, setImageText] = useState<{ target: ImageTarget; value: string } | null>(null);
-  /** The table cell being edited, with the text typed so far. */
+  /** The table cell being edited in place (the table toolbar shows while there is one). */
   const [tableCell, setTableCell] = useState<TableCellState | null>(null);
+  /** The table toolbar's delete menu. */
+  const [tableDelete, setTableDelete] = useState(false);
   /** The media library sheet: the images picked, in the order picked. */
   const [library, setLibrary] = useState<string[] | null>(null);
   const editorRef = useRef<MarkdownEditor | null>(null);
@@ -271,25 +302,10 @@ export function Editor(props: { me: Me; source: EditSource }) {
     if (imageText) document.getElementById("image-text")?.focus();
   }, [imageText !== null]);
 
-  useEffect(() => {
-    // Each cell starts with its text selected, to type over it.
-    const input = document.getElementById("table-cell") as HTMLInputElement | null;
-    input?.focus();
-    input?.select();
-  }, [tableCell?.target]);
-
-  /** Saves the cell's text, then does `then` (the next cell, a row or column action) and edits the cell it gives. */
-  const saveCell = (then?: (ed: MarkdownEditor, target: TableCellState["target"]) => TableCellState | null) => {
-    const ed = editorRef.current;
-    if (!ed || !tableCell) return setTableCell(null);
-    ed.setTableCell(tableCell.target, tableCell.text);
-    setTableCell(then ? then(ed, tableCell.target) : null);
-  };
-  const tableAction = (action: TableAction) => saveCell((ed, target) => ed.tableAction(target, action));
-  const insertTable = () => {
-    const cell = editorRef.current?.insertTable() ?? null;
-    if (cell && mode === "rich") setTableCell(cell);
-  };
+  const tableAction = (action: TableAction) => editorRef.current?.tableAction(action);
+  const insertTable = () => editorRef.current?.insertTable();
+  /** Editing a table cell: text formatting goes into the cell, block formatting isn't offered. */
+  const inCell = tableCell !== null && mode === "rich" && !readOnly;
 
   useEffect(() => {
     if (detailsSheet === "new") document.getElementById("d-title")?.focus();
@@ -670,6 +686,12 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const format = (action: "bold" | "italic" | "heading" | "link" | "list" | "quote") => {
     const ed = editorRef.current;
     if (!ed) return;
+    if (inCell) {
+      if (action === "bold") ed.wrapCell("**", "**", t("editor.sampleText"));
+      else if (action === "italic") ed.wrapCell("_", "_", t("editor.sampleText"));
+      else if (action === "link") ed.wrapCell("[", "](https://)", t("editor.sampleText"));
+      return;
+    }
     if (action === "bold") ed.wrap("**", "**", t("editor.sampleText"));
     else if (action === "italic") ed.wrap("_", "_", t("editor.sampleText"));
     else if (action === "link") ed.wrap("[", "](https://)", t("editor.sampleText"));
@@ -1061,6 +1083,8 @@ export function Editor(props: { me: Me; source: EditSource }) {
         </div>
         )}
 
+        {/* Both toolbars stay in view together. Tapping them keeps the focus in a table cell being edited. */}
+        <div class="editor-bars" onMouseDown={(e) => inCell && (e.target as HTMLElement).closest("button") && e.preventDefault()}>
         <div class={`toolbar${readOnly ? " is-disabled" : ""}`} role="toolbar" aria-label={t("editor.formatting")} {...(readOnly ? { inert: true } : {})}>
           <button type="button" onClick={() => format("bold")} aria-label={t("editor.bold")}>
             <Bold size={20} aria-hidden="true" />
@@ -1068,29 +1092,29 @@ export function Editor(props: { me: Me; source: EditSource }) {
           <button type="button" onClick={() => format("italic")} aria-label={t("editor.italic")}>
             <Italic size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => format("heading")} aria-label={t("editor.heading")}>
+          <button type="button" disabled={inCell} onClick={() => format("heading")} aria-label={t("editor.heading")}>
             <Heading2 size={20} aria-hidden="true" />
           </button>
           <button type="button" onClick={() => format("link")} aria-label={t("editor.link")}>
             <Link size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => format("list")} aria-label={t("editor.list")}>
+          <button type="button" disabled={inCell} onClick={() => format("list")} aria-label={t("editor.list")}>
             <List size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => format("quote")} aria-label={t("editor.quote")}>
+          <button type="button" disabled={inCell} onClick={() => format("quote")} aria-label={t("editor.quote")}>
             <Quote size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => openPhotoMenu(null)} aria-label={t("photos.add")}>
+          <button type="button" disabled={inCell} onClick={() => openPhotoMenu(null)} aria-label={t("photos.add")}>
             <ImagePlus size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={openVideo} aria-label={t("editor.video")}>
+          <button type="button" disabled={inCell} onClick={openVideo} aria-label={t("editor.video")}>
             <TvMinimalPlay size={20} aria-hidden="true" />
           </button>
-          <button type="button" onClick={insertTable} aria-label={t("editor.insertTable")} title={t("editor.insertTable")}>
+          <button type="button" disabled={inCell} onClick={insertTable} aria-label={t("editor.insertTable")} title={t("editor.insertTable")}>
             <Table size={20} aria-hidden="true" />
           </button>
           {!!state?.site.files?.acceptedTypes.length && (
-            <button type="button" onClick={() => attachRef.current?.click()} aria-label={t("files.attach")} title={t("files.attach")}>
+            <button type="button" disabled={inCell} onClick={() => attachRef.current?.click()} aria-label={t("files.attach")} title={t("files.attach")}>
               <Paperclip size={20} aria-hidden="true" />
             </button>
           )}
@@ -1129,6 +1153,75 @@ export function Editor(props: { me: Me; source: EditSource }) {
               input.value = "";
             }}
           />
+        </div>
+        {inCell && (
+          <div
+            class="toolbar table-bar"
+            role="toolbar"
+            aria-label={t("editor.tableTools")}
+            data-table-bar
+            // Reached from a cell with Alt+F10; Escape goes back to the cell.
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              editorRef.current?.focusCell();
+            }}
+          >
+            <button type="button" onClick={() => tableAction("rowAbove")} disabled={tableCell.info.row === 0} aria-label={t("editor.tableRowAbove")} title={t("editor.tableRowAbove")}>
+              <Rows2PlusTop size={20} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => tableAction("rowBelow")} aria-label={t("editor.tableRowBelow")} title={t("editor.tableRowBelow")}>
+              <Rows2PlusBottom size={20} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => tableAction("rowUp")} disabled={tableCell.info.row < 2} aria-label={t("editor.tableRowUp")} title={t("editor.tableRowUp")}>
+              <ArrowUp size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => tableAction("rowDown")}
+              disabled={tableCell.info.row === 0 || tableCell.info.row === tableCell.info.rows - 1}
+              aria-label={t("editor.tableRowDown")}
+              title={t("editor.tableRowDown")}
+            >
+              <ArrowDown size={20} aria-hidden="true" />
+            </button>
+            <span class="toolbar-separator" aria-hidden="true" />
+            <button type="button" onClick={() => tableAction("colLeft")} aria-label={t("editor.tableColLeft")} title={t("editor.tableColLeft")}>
+              <Columns2PlusLeft size={20} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => tableAction("colRight")} aria-label={t("editor.tableColRight")} title={t("editor.tableColRight")}>
+              <Columns2PlusRight size={20} aria-hidden="true" />
+            </button>
+            <span class="toolbar-separator" aria-hidden="true" />
+            {/* The column's alignment: tapping the one in use again returns to the default. */}
+            <span class="toolbar-group" role="group" aria-label={t("editor.tableAlign")}>
+              {(
+                [
+                  ["left", "alignLeft", "editor.tableAlignLeft", TextAlignStart],
+                  ["center", "alignCenter", "editor.tableAlignCenter", TextAlignCenter],
+                  ["right", "alignRight", "editor.tableAlignRight", TextAlignEnd],
+                ] as const
+              ).map(([align, action, label, Icon]) => (
+                <button
+                  type="button"
+                  aria-pressed={tableCell.info.align === align}
+                  onClick={() => tableAction(tableCell.info.align === align ? "alignNone" : action)}
+                  aria-label={t(label)}
+                  title={t(label)}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                </button>
+              ))}
+            </span>
+            <span class="toolbar-separator" aria-hidden="true" />
+            <button type="button" class="destructive" onClick={() => setTableDelete(true)} aria-label={t("editor.tableDeleteMenu")} title={t("editor.tableDeleteMenu")}>
+              <Trash size={20} aria-hidden="true" />
+            </button>
+            <button type="button" class="toolbar-end" onClick={() => editorRef.current?.leaveTable()} aria-label={t("editor.tableDone")} title={t("editor.tableDone")}>
+              <Check size={20} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         </div>
         {uploads.length > 0 && (
           <ul class="upload-list" aria-live="polite">
@@ -1170,7 +1263,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
           onFiles={(files) => addPhotos(files)}
           onAddPhotos={(target) => !readOnly && openPhotoMenu(target)}
           onImageText={(target, title) => !readOnly && setImageText({ target, value: title })}
-          onTableCell={(cell) => !readOnly && setTableCell(cell)}
+          onTableCell={setTableCell}
         />
       </div>
 
@@ -1410,101 +1503,16 @@ export function Editor(props: { me: Me; source: EditSource }) {
         </form>
       </Sheet>
 
-      <Sheet open={tableCell !== null} onClose={() => setTableCell(null)} title={t("editor.tableCell")} doneLabel={t("common.cancel")}>
-        {tableCell && (
-          <form
-            class="video-form table-cell-form"
-            onSubmit={(e) => {
-              // Enter goes on to the next cell (the sheet closes after the last).
-              e.preventDefault();
-              saveCell((ed, target) => ed.nextTableCell(target));
-            }}
-          >
-            <label class="secondary" for="table-cell">
-              {tableCell.info.row === 0
-                ? t("editor.tableHeaderCell", { col: String(tableCell.info.col + 1) })
-                : t("editor.tableBodyCell", { row: String(tableCell.info.row), col: String(tableCell.info.col + 1) })}
-            </label>
-            <input
-              id="table-cell"
-              type="text"
-              autocapitalize="sentences"
-              enterkeyhint="next"
-              value={tableCell.text}
-              onInput={(e) => {
-                const text = (e.target as HTMLInputElement).value;
-                setTableCell((c) => (c ? { ...c, text } : c));
-              }}
-            />
-            <div class="table-cell-buttons">
-              <button type="submit" class="btn btn-tinted">
-                {t("editor.tableNext")}
-              </button>
-              <button type="button" class="btn btn-filled" onClick={() => saveCell()}>
-                {t("account.done")}
-              </button>
-            </div>
-            <fieldset class="table-actions">
-              <legend class="secondary">{t("editor.tableRow")}</legend>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("rowAbove")} disabled={tableCell.info.row === 0}>
-                {t("editor.tableRowAbove")}
-              </button>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("rowBelow")}>
-                {t("editor.tableRowBelow")}
-              </button>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("rowUp")} disabled={tableCell.info.row < 2}>
-                {t("editor.tableRowUp")}
-              </button>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("rowDown")} disabled={tableCell.info.row === 0 || tableCell.info.row === tableCell.info.rows - 1}>
-                {t("editor.tableRowDown")}
-              </button>
-              <button type="button" class="btn btn-plain btn-small destructive" onClick={() => tableAction("deleteRow")} disabled={tableCell.info.row === 0}>
-                {t("editor.tableDeleteRow")}
-              </button>
-            </fieldset>
-            <fieldset class="table-actions">
-              <legend class="secondary">{t("editor.tableColumn")}</legend>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("colLeft")}>
-                {t("editor.tableColLeft")}
-              </button>
-              <button type="button" class="btn btn-tinted btn-small" onClick={() => tableAction("colRight")}>
-                {t("editor.tableColRight")}
-              </button>
-              <button type="button" class="btn btn-plain btn-small destructive" onClick={() => tableAction("deleteCol")} disabled={tableCell.info.cols < 2}>
-                {t("editor.tableDeleteCol")}
-              </button>
-            </fieldset>
-            <fieldset class="table-actions">
-              <legend class="secondary" id="table-align-label">
-                {t("editor.tableAlign")}
-              </legend>
-              <div class="segmented segmented-small" role="radiogroup" aria-labelledby="table-align-label">
-                {(
-                  [
-                    ["", "alignNone", "editor.tableAlignNone"],
-                    ["left", "alignLeft", "editor.tableAlignLeft"],
-                    ["center", "alignCenter", "editor.tableAlignCenter"],
-                    ["right", "alignRight", "editor.tableAlignRight"],
-                  ] as const
-                ).map(([align, action, label]) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={tableCell.info.align === align}
-                    class={tableCell.info.align === align ? "selected" : ""}
-                    onClick={() => tableCell.info.align !== align && tableAction(action)}
-                  >
-                    {t(label)}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <button type="button" class="btn btn-plain destructive" onClick={() => tableAction("deleteTable")}>
-              {t("editor.tableDelete")}
-            </button>
-          </form>
-        )}
-      </Sheet>
+      <ActionSheet
+        open={tableDelete && inCell}
+        onClose={() => setTableDelete(false)}
+        actions={[
+          ...(tableCell && tableCell.info.row > 0 ? [{ label: t("editor.tableDeleteRow"), destructive: true, onSelect: () => tableAction("deleteRow") }] : []),
+          ...(tableCell && tableCell.info.cols > 1 ? [{ label: t("editor.tableDeleteCol"), destructive: true, onSelect: () => tableAction("deleteCol") }] : []),
+          { label: t("editor.tableDelete"), destructive: true, onSelect: () => tableAction("deleteTable") },
+        ]}
+        cancelLabel={t("common.cancel")}
+      />
 
       <Sheet open={library !== null} onClose={() => setLibrary(null)} title={t("nav.media")} doneLabel={t("common.cancel")}>
         <MediaLibrary

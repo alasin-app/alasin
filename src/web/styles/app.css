@@ -1303,15 +1303,19 @@ select.row-input {
   color: var(--secondary-label);
 }
 
-.toolbar {
+/* The formatting toolbar, and the table toolbar under it while a cell is edited. */
+.editor-bars {
   position: sticky;
   /* Below the navigation bar, or at the top of what is visible while the
      on-screen keyboard has scrolled the page (see visual-viewport.ts). */
   top: max(calc(var(--bar-height) + env(safe-area-inset-top)), var(--visible-top, 0px));
   z-index: 5;
+  margin: 0 var(--gutter-right) 0 var(--gutter);
+}
+
+.toolbar {
   display: flex;
   gap: 2px;
-  margin: 0 var(--gutter-right) 0 var(--gutter);
   padding: 4px;
   border-radius: var(--radius-cell) var(--radius-cell) 0 0;
   background: var(--cell-bg);
@@ -1344,6 +1348,40 @@ select.row-input {
 .toolbar button[aria-pressed="true"] {
   background: var(--accent);
   color: #fff;
+}
+
+.toolbar button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.toolbar button.destructive {
+  color: var(--red);
+}
+
+.toolbar-group {
+  display: flex;
+  gap: 2px;
+}
+
+.toolbar-separator {
+  flex: none;
+  width: 0.5px;
+  margin: 8px 4px;
+  background: var(--separator);
+}
+
+/* The table toolbar: row, column, alignment and delete actions for the cell being edited. */
+.table-bar {
+  border-radius: 0;
+  background: var(--grouped-bg);
+}
+
+/* Done stays in view when the table toolbar scrolls sideways on a phone. */
+.table-bar .toolbar-end {
+  position: sticky;
+  right: 0;
+  background: var(--grouped-bg);
 }
 
 
@@ -1745,26 +1783,27 @@ select.row-input {
   cursor: default;
 }
 
-/* The table cell sheet: the cell's text, then row, column and alignment actions. */
-.table-cell-buttons {
-  display: flex;
-  gap: 8px;
+/* The cell being edited: its Markdown typed in place. */
+.cm-md-table-active {
+  border-color: var(--accent);
 }
-.table-cell-buttons .btn {
-  flex: 1;
+.cm-md-table .cm-md-cell-active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
-.table-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
+.cm-md-cell-input {
+  display: block;
+  box-sizing: border-box;
+  min-width: 100%;
+  max-width: 20em;
+  min-height: 36px;
+  padding: 6px 8px;
   border: 0;
-}
-.table-actions legend {
-  margin-bottom: 4px;
-  padding: 0;
-  font-size: var(--footnote);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  outline: none;
 }
 
 .cm-md-shortcode {

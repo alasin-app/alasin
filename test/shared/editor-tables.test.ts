@@ -11,9 +11,11 @@ import {
   findTables,
   newTableText,
   nextCell,
+  prevCell,
   setCellAt,
   type TableAction,
   tableActionAt,
+  wrapText,
 } from "../../src/web/editor/tables";
 
 const apply = (text: string, c: TextChange | null | undefined) => (c ? text.slice(0, c.from) + c.insert + text.slice(c.to) : text);
@@ -100,6 +102,9 @@ describe("editor tables", () => {
     expect(act(TEXT, 2, 0, "rowDown")).toBeNull();
     expect(apply(TEXT, act(TEXT, 2, 0, "deleteRow")!.change)).toBe(TEXT.replace("\n| beta   |       |", ""));
     expect(act(TEXT, 0, 0, "deleteRow")).toBeNull();
+    // Editing goes on in the row that took its place, or the one above after the last.
+    expect(act(TEXT, 1, 2, "deleteRow")!.next).toEqual({ row: 1, col: 2 });
+    expect(act(TEXT, 2, 1, "deleteRow")!.next).toEqual({ row: 1, col: 1 });
     // Every row of the result is still a table row.
     expect(findTables(below)[0]!.rows).toHaveLength(3);
   });
@@ -116,6 +121,8 @@ describe("editor tables", () => {
     const del = findTables(apply(TEXT, act(TEXT, 1, 1, "deleteCol")!.change))[0]!;
     expect(del.header.cells.map((c) => c.text)).toEqual(["Name", "Note"]);
     expect(del.rows[0]!.cells.map((c) => c.text)).toEqual(["alpha", "`a\\|b`"]);
+    expect(act(TEXT, 1, 1, "deleteCol")!.next).toEqual({ row: 1, col: 1 });
+    expect(act(TEXT, 1, 2, "deleteCol")!.next).toEqual({ row: 1, col: 1 });
     const one = "| a |\n|---|\n| b |\n";
     expect(tableActionAt(one, { pos: 0, row: 0, col: 0 }, "deleteCol")).toBeNull();
     expect(apply(TEXT, act(TEXT, 0, 1, "alignCenter")!.change)).toContain("|:-------|:---:|:------:|");
@@ -141,6 +148,18 @@ describe("editor tables", () => {
     expect(nextCell(t!, { pos: POS, row: 0, col: 2 })).toEqual({ row: 1, col: 0 });
     expect(nextCell(t!, { pos: POS, row: 1, col: 1 })).toEqual({ row: 1, col: 2 });
     expect(nextCell(t!, { pos: POS, row: 2, col: 2 })).toBeNull();
+  });
+
+  it("goes to the previous cell row by row", () => {
+    const [t] = findTables(TEXT);
+    expect(prevCell(t!, { pos: POS, row: 1, col: 0 })).toEqual({ row: 0, col: 2 });
+    expect(prevCell(t!, { pos: POS, row: 1, col: 2 })).toEqual({ row: 1, col: 1 });
+    expect(prevCell(t!, { pos: POS, row: 0, col: 0 })).toBeNull();
+  });
+
+  it("wraps a cell's selection in markers", () => {
+    expect(wrapText("one two", 4, 7, "**", "**", "text")).toEqual({ value: "one **two**", start: 6, end: 9 });
+    expect(wrapText("one ", 4, 4, "[", "](https://)", "text")).toEqual({ value: "one [text](https://)", start: 5, end: 9 });
   });
 
   it("shows a cell's formatting without its markers", () => {

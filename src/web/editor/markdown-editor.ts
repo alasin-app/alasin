@@ -7,13 +7,13 @@
 // markers hidden (except where the cursor is), bullets for list markers, a bar
 // for quotes, ↵ for line breaks, images inline with their text, galleries as
 // cards that can be reordered and added to, tables as grids whose cells are
-// edited one at a time, and other shortcodes as protected blocks. "markdown"
+// edited in place one at a time, and other shortcodes as protected blocks. "markdown"
 // mode shows the plain text.
 
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { defineLanguageFacet, Language, LanguageSupport, syntaxTree } from "@codemirror/language";
 import { GFM, parser as markdownParser } from "@lezer/markdown";
-import { Annotation, Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateField, type Text } from "@codemirror/state";
+import { Annotation, Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -40,11 +40,14 @@ import {
 } from "./blocks";
 import {
   cellInfo,
+  cellMarkdown,
   cellRuns,
   cellText,
   findTables,
   newTableText,
   nextCell,
+  prevCell,
+  rowLine,
   setCellAt,
   type TableAction,
   tableActionAt,
@@ -52,15 +55,15 @@ import {
   type TableBlock,
   type TableCellInfo,
   type TableTarget,
+  wrapText,
 } from "./tables";
 
 export type { ImageTarget } from "./blocks";
 export type { TableAction, TableCellInfo, TableTarget } from "./tables";
 
-/** A table cell to edit: where it is, its text, and what the cell sheet shows about it. */
+/** The table cell being edited: where it is, and what the table toolbar shows about it. */
 export interface TableCellState {
   target: TableTarget;
-  text: string;
   info: TableCellInfo;
 }
 
@@ -99,15 +102,43 @@ export interface EditorOptions {
   onAddPhotos?: (target: ImageTarget) => void;
   /** A picture's text tapped: the text to edit (see MarkdownEditor.setImageTitle). */
   onImageText?: (target: ImageTarget, title: string) => void;
-  /** A table cell tapped: the cell to edit (see MarkdownEditor.setTableCell and tableAction). */
-  onTableCell?: (cell: TableCellState) => void;
+  /** The table cell being edited changed (null: none). Its row and column actions: MarkdownEditor.tableAction. */
+  onTableCell?: (cell: TableCellState | null) => void;
+  /** What a screen reader says for a table cell being edited (row 0: the header). */
+  cellLabel?: (row: number, col: number) => string;
+}
+
+/** What the table widget does with the cell being edited (see createMarkdownEditor). */
+interface CellHandlers {
+  /** A cell tapped. */
+  open: (pos: number, row: number, col: number) => void;
+  /** Text typed in the cell being edited: written to the text at once. */
+  input: (el: HTMLInputElement) => void;
+  keydown: (e: KeyboardEvent) => void;
+  focus: () => void;
+  blur: (e: FocusEvent) => void;
 }
 
 /** What the widgets need besides the options: targets that follow the text as it changes. */
 interface WidgetOptions extends EditorOptions {
   track: (pos: number, index: number | null) => ImageTarget;
-  trackCell: (pos: number, row: number, col: number) => TableTarget;
+  cell: CellHandlers;
 }
+
+/** The table cell being edited in place: its table (where it starts) and its row and column. */
+type ActiveCell = TableTarget;
+const setActiveCell = StateEffect.define<ActiveCell | null>();
+/** The cell being edited. It follows the text, and ends when its table or cell is gone. */
+const activeCell = StateField.define<ActiveCell | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setActiveCell)) return e.value;
+    if (!value || !tr.docChanged) return value;
+    const pos = tr.changes.mapPos(value.pos);
+    const table = tableAt(tr.state.doc.toString(), pos);
+    return table && rowLine(table, value.row) && value.col < table.cols ? { ...value, pos } : null;
+  },
+});
 
 /** An image still uploading has no picture to show yet. */
 const pending = (url: string) => url.startsWith("alasin-upload:");
@@ -510,18 +541,40 @@ class TableWidget extends WidgetType {
     readonly table: TableBlock,
     /** The table's Markdown, to tell when it has changed. */
     readonly text: string,
+    /** The cell being edited in this table, or null. */
+    readonly active: { row: number; col: number } | null,
     readonly opts: WidgetOptions,
   ) {
     super();
   }
   override eq(o: TableWidget) {
-    return o.table.from === this.table.from && o.text === this.text;
+    return o.table.from === this.table.from && o.text === this.text && o.active?.row === this.active?.row && o.active?.col === this.active?.col;
+  }
+  /**
+   * Typing in the cell being edited writes it to the text at every key. The
+   * grid is kept as it is then, so the field keeps the focus and the cursor:
+   * only when nothing but that cell changed, to what its field shows.
+   */
+  override updateDOM(dom: HTMLElement, _view: EditorView, from: TableWidget): boolean {
+    const a = this.active;
+    const t = this.table;
+    const o = from.table;
+    if (!a || from.active?.row !== a.row || from.active.col !== a.col || o.from !== t.from || o.cols !== t.cols || o.rows.length !== t.rows.length) return false;
+    if (o.aligns.join() !== t.aligns.join()) return false;
+    for (let row = 0; row <= t.rows.length; row++) {
+      for (let col = 0; col < t.cols; col++) {
+        if (row === a.row && col === a.col) continue;
+        if (cellText(o, row, col) !== cellText(t, row, col)) return false;
+      }
+    }
+    const input = dom.querySelector<HTMLInputElement>(".cm-md-cell-input");
+    return !!input && cellMarkdown(input.value) === cellMarkdown(cellText(t, a.row, a.col));
   }
   toDOM() {
-    const { labels } = this.opts;
+    const { labels, cell: handlers } = this.opts;
     const t = this.table;
     const wrap = document.createElement("div");
-    wrap.className = "cm-md-table";
+    wrap.className = this.active ? "cm-md-table cm-md-table-active" : "cm-md-table";
     const head = document.createElement("div");
     head.className = "cm-md-table-head";
     head.textContent = `${labels.table} · ${t.cols} × ${t.rows.length + 1}`;
@@ -535,12 +588,17 @@ class TableWidget extends WidgetType {
         for (let col = 0; col < t.cols; col++) {
           const cell = document.createElement(row === 0 ? "th" : "td");
           if (t.aligns[col]) cell.style.textAlign = t.aligns[col]!;
-          const raw = (row === 0 ? t.header : t.rows[row - 1]!).cells[col]?.text ?? "";
-          const b = widgetButton("", labels.editCell, () => this.opts.onTableCell?.({ target: this.opts.trackCell(t.from, row, col), text: cellText(t, row, col), info: cellInfo(t, row, col) }), "cm-md-cell");
-          b.appendChild(cellContent(raw));
-          // Read out as the cell's text, as for a picture's text.
-          if (b.textContent) b.setAttribute("aria-label", `${labels.editCell}: ${b.textContent}`);
-          cell.appendChild(b);
+          if (this.active?.row === row && this.active.col === col) {
+            cell.className = "cm-md-cell-active";
+            cell.appendChild(this.cellInput(row, col));
+          } else {
+            const raw = (row === 0 ? t.header : t.rows[row - 1]!).cells[col]?.text ?? "";
+            const b = widgetButton("", labels.editCell, () => handlers.open(t.from, row, col), "cm-md-cell");
+            b.appendChild(cellContent(raw));
+            // Read out as the cell's text, as for a picture's text.
+            if (b.textContent) b.setAttribute("aria-label", `${labels.editCell}: ${b.textContent}`);
+            cell.appendChild(b);
+          }
           tr.appendChild(cell);
         }
         s.appendChild(tr);
@@ -551,6 +609,27 @@ class TableWidget extends WidgetType {
     scroll.appendChild(table);
     wrap.append(head, scroll);
     return wrap;
+  }
+  /** The cell being edited: its Markdown in a text field, typed in place. */
+  private cellInput(row: number, col: number): HTMLInputElement {
+    const { cell: handlers } = this.opts;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "cm-md-cell-input";
+    input.value = cellText(this.table, row, col);
+    input.size = Math.max(6, input.value.length + 1);
+    input.setAttribute("autocapitalize", "sentences");
+    input.setAttribute("enterkeyhint", "next");
+    const label = this.opts.cellLabel?.(row, col);
+    if (label) input.setAttribute("aria-label", label);
+    input.addEventListener("input", () => {
+      input.size = Math.max(6, input.value.length + 1);
+      handlers.input(input);
+    });
+    input.addEventListener("keydown", handlers.keydown);
+    input.addEventListener("focus", handlers.focus);
+    input.addEventListener("blur", handlers.blur);
+    return input;
   }
   override ignoreEvent() {
     return true;
@@ -569,9 +648,11 @@ function blockDecorations(opts: WidgetOptions) {
     for (const g of galleries) {
       ranges.push({ from: g.from, to: g.to, deco: Decoration.replace({ widget: new GalleryWidget(g, opts), block: true }) });
     }
+    const active = state.field(activeCell, false) ?? null;
     for (const t of findTables(text)) {
       if (inGallery(t.from)) continue;
-      ranges.push({ from: t.from, to: t.to, deco: Decoration.replace({ widget: new TableWidget(t, text.slice(t.from, t.to), opts), block: true }) });
+      const cell = active?.pos === t.from ? { row: active.row, col: active.col } : null;
+      ranges.push({ from: t.from, to: t.to, deco: Decoration.replace({ widget: new TableWidget(t, text.slice(t.from, t.to), cell, opts), block: true }) });
     }
     for (const s of findShortcodes(text, opts.gallery)) {
       if (inGallery(s.from)) continue;
@@ -601,7 +682,7 @@ function blockDecorations(opts: WidgetOptions) {
   };
   const field = StateField.define<DecorationSet>({
     create: build,
-    update: (deco, tr) => (tr.docChanged ? build(tr.state) : deco),
+    update: (deco, tr) => (tr.docChanged || tr.effects.some((e) => e.is(setActiveCell)) ? build(tr.state) : deco),
     provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((view) => view.state.field(f))],
   });
   return field;
@@ -748,14 +829,16 @@ export interface MarkdownEditor {
   addImages: (target: ImageTarget, images: string[]) => boolean;
   /** Sets the text of the picture that was tapped (nothing if it's no longer there). */
   setImageTitle: (target: ImageTarget, title: string) => void;
-  /** Inserts a new table (a header and one row) at the cursor: its first cell, to edit. */
-  insertTable: () => TableCellState | null;
-  /** Sets the text of the table cell that was tapped. False if it's no longer there. */
-  setTableCell: (target: TableTarget, text: string) => boolean;
-  /** Adds, moves or removes a row or column, sets a column's alignment or removes the table: the cell to go on editing, or null. */
-  tableAction: (target: TableTarget, action: TableAction) => TableCellState | null;
-  /** The cell after the tapped one, row by row, or null after the last. */
-  nextTableCell: (target: TableTarget) => TableCellState | null;
+  /** Inserts a new table (a header and one row) at the cursor, and in rich mode starts editing its first cell. */
+  insertTable: () => void;
+  /** Adds, moves or removes a row or column of the cell being edited, sets its column's alignment or removes the table. */
+  tableAction: (action: TableAction) => void;
+  /** Wraps the selection in the cell being edited in markers. False if no cell is being edited. */
+  wrapCell: (before: string, after: string, sample: string) => boolean;
+  /** Stops editing the table cell. */
+  leaveTable: () => void;
+  /** Puts the focus back in the table cell being edited (from the table toolbar). */
+  focusCell: () => void;
   destroy: () => void;
 }
 
@@ -772,15 +855,138 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
     targets = [...targets.slice(-3), target];
     return target;
   };
+
+  // ---- The table cell being edited ----
+  // Typing in a cell writes it to the text at every key, like typing anywhere
+  // else (saving, undo and the unsaved-changes dot see it at once); the table
+  // widget keeps its grid meanwhile (TableWidget.updateDOM).
+  /** While the editor itself redraws the table, the field losing focus means nothing. */
+  let busy = false;
+  const quietly = (fn: () => void) => {
+    busy = true;
+    try {
+      fn();
+    } finally {
+      busy = false;
+    }
+  };
+  const active = () => view.state.field(activeCell);
+  const cellInput = () => view.contentDOM.querySelector<HTMLInputElement>(".cm-md-cell-input");
+  /** Whether the cell's field had the focus (to give it back if the table is redrawn under it). */
+  let cellFocused = false;
+  /** Focuses the cell's field, its text selected (to type over) or the cursor at the end. */
+  const focusCell = (select: boolean) => {
+    const el = cellInput();
+    if (!el) return;
+    el.focus();
+    if (select) el.select();
+    else el.setSelectionRange(el.value.length, el.value.length);
+  };
+  const openCell = (pos: number, row: number, col: number, select: boolean) => {
+    if (!rich || view.state.readOnly) return;
+    quietly(() => view.dispatch({ effects: setActiveCell.of({ pos, row, col }) }));
+    focusCell(select);
+  };
+  /** Stops editing the cell: puts the cursor after the table, or leaves the focus where it is. */
+  const leaveTable = (cursorAfter = false) => {
+    const a = active();
+    if (!a) return;
+    const table = tableAt(view.state.doc.toString(), a.pos);
+    cellFocused = false;
+    quietly(() => view.dispatch({ effects: setActiveCell.of(null), ...(cursorAfter && table ? { selection: EditorSelection.cursor(table.to) } : {}) }));
+    if (cursorAfter) view.focus();
+  };
+  const tableAction = (action: TableAction) => {
+    const a = active();
+    const edit = a && tableActionAt(view.state.doc.toString(), a, action);
+    if (!a || !edit) return focusCell(false);
+    const changes = view.state.changes(edit.change);
+    const next = edit.next ? { pos: changes.mapPos(a.pos), ...edit.next } : null;
+    quietly(() =>
+      view.dispatch({
+        changes,
+        effects: setActiveCell.of(next),
+        ...(next ? {} : { selection: EditorSelection.cursor(changes.mapPos(edit.change.from)) }),
+        userEvent: action === "deleteTable" ? "delete" : "input",
+      }),
+    );
+    if (next) focusCell(false);
+    else {
+      cellFocused = false;
+      view.focus();
+    }
+  };
+  /** Goes to another cell of the table being edited, or past the last one. */
+  const move = (to: "next" | "prev" | "up" | "down" | "tab") => {
+    const at = active();
+    const table = at && tableAt(view.state.doc.toString(), at.pos);
+    if (!at || !table) return;
+    const next =
+      to === "next" || to === "tab"
+        ? nextCell(table, at)
+        : to === "prev"
+          ? prevCell(table, at)
+          : to === "up"
+            ? at.row > 0 ? { row: at.row - 1, col: at.col } : null
+            : at.row < table.rows.length ? { row: at.row + 1, col: at.col } : null;
+    if (next) return openCell(at.pos, next.row, next.col, true);
+    // Enter after the last cell goes on writing after the table; Tab adds a row.
+    if (to === "next") leaveTable(true);
+    else if (to === "tab") {
+      tableAction("rowBelow");
+      const now = active();
+      if (now) openCell(now.pos, now.row, 0, true);
+    }
+  };
+  const cellHandlers: CellHandlers = {
+    open: (pos, row, col) => openCell(pos, row, col, false),
+    input(el) {
+      const a = active();
+      const change = a && setCellAt(view.state.doc.toString(), a, el.value);
+      if (change) quietly(() => view.dispatch({ changes: change, userEvent: "input.type" }));
+    },
+    keydown(e) {
+      if (e.isComposing) return;
+      // Alt+F10 goes to the table toolbar (as in other editors); Tab is taken for the next cell.
+      if (e.altKey && e.key === "F10") {
+        const button = document.querySelector<HTMLElement>("[data-table-bar] button:not(:disabled)");
+        if (button) {
+          e.preventDefault();
+          button.focus();
+        }
+        return;
+      }
+      const key = e.key === "Tab" ? (e.shiftKey ? "prev" : "tab") : e.key === "Enter" ? "next" : e.key === "ArrowUp" ? "up" : e.key === "ArrowDown" ? "down" : e.key === "Escape" ? "escape" : null;
+      if (!key) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (key === "escape") leaveTable(true);
+      else move(key);
+    },
+    focus: () => (cellFocused = true),
+    blur(e) {
+      // The editor itself redrawing the table: not the user leaving.
+      if (busy) return;
+      const el = e.target as HTMLInputElement;
+      setTimeout(() => {
+        const now = document.activeElement as HTMLElement | null;
+        if (!active() || !document.hasFocus() || now?.closest(".cm-md-cell-input")) return;
+        // The table toolbar or a sheet: the cell stays, without the focus.
+        if (now?.closest(".sheet-layer, [data-table-bar]")) return void (cellFocused = false);
+        // The table redrawn under the field (a photo finishing upload above it): the focus goes back.
+        if (!el.isConnected) return focusCell(false);
+        // Focus gone elsewhere (the text, another part of the page): editing ends.
+        leaveTable();
+      }, 0);
+    },
+  };
   const wopts: WidgetOptions = {
     ...opts,
     track: (pos, index) => keep({ pos, index }),
-    trackCell: (pos, row, col) => keep({ pos, row, col }),
+    cell: cellHandlers,
   };
-  const cell = (pos: number, row: number, col: number): TableCellState | null => {
-    const table = tableAt(view.state.doc.toString(), pos);
-    return table ? { target: wopts.trackCell(table.from, row, col), text: cellText(table, row, col), info: cellInfo(table, row, col) } : null;
-  };
+  /** The cell last told to the app, to tell it only of changes. */
+  let shownCell = "null";
   const apply = (change: { from: number; to: number; insert: string } | null) => {
     if (!change) return false;
     view.dispatch({ changes: change, userEvent: "input" });
@@ -817,11 +1023,24 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
         }),
         placeholderExt(opts.placeholder),
         EditorView.contentAttributes.of({ autocapitalize: "sentences", autocorrect: "on", spellcheck: "true", "aria-multiline": "true" }),
+        activeCell,
         live.of(opts.rich ? richExtensions(wopts) : []),
         lock.of(readOnlyExtensions(opts.readOnly ?? false)),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) for (const target of targets) target.pos = u.changes.mapPos(target.pos);
           if (u.docChanged && !u.transactions.some((t) => t.annotation(External))) opts.onChange(u.state.doc.toString());
+          const a = u.state.field(activeCell);
+          // The table redrawn under the field being typed in (a photo finishing upload above it): the focus goes back.
+          if (a && u.docChanged && cellFocused && !busy && !document.activeElement?.classList.contains("cm-md-cell-input")) focusCell(false);
+          if (a || u.startState.field(activeCell)) {
+            const table = a && tableAt(u.state.doc.toString(), a.pos);
+            const cell: TableCellState | null = a && table ? { target: { ...a }, info: cellInfo(table, a.row, a.col) } : null;
+            const key = JSON.stringify(cell);
+            if (key !== shownCell) {
+              shownCell = key;
+              opts.onTableCell?.(cell);
+            }
+          }
         }),
       ],
     }),
@@ -840,10 +1059,10 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
     },
     setRich(next) {
       rich = next;
-      view.dispatch({ effects: live.reconfigure(next ? richExtensions(wopts) : []) });
+      view.dispatch({ effects: [live.reconfigure(next ? richExtensions(wopts) : []), setActiveCell.of(null)] });
     },
     setReadOnly(ro) {
-      view.dispatch({ effects: lock.reconfigure(readOnlyExtensions(ro)) });
+      quietly(() => view.dispatch({ effects: [lock.reconfigure(readOnlyExtensions(ro)), ...(ro ? [setActiveCell.of(null)] : [])] }));
     },
     wrap: (before, after, sample) => wrapSelection(view, before, after, sample),
     prefix: (p) => prefixLines(view, p),
@@ -852,23 +1071,26 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
     insertBlock: (text) => insertBlock(view, text),
     addImages: (target, images) => apply(addImagesAt(view.state.doc.toString(), opts.gallery, target.pos, images)),
     setImageTitle: (target, title) => void apply(setImageTitleAt(view.state.doc.toString(), opts.gallery, target, title)),
-    insertTable: () => cell(insertBlock(view, newTableText()), 0, 0),
-    setTableCell: (target, text) => {
-      if (!tableAt(view.state.doc.toString(), target.pos)) return false;
-      apply(setCellAt(view.state.doc.toString(), target, text));
+    insertTable() {
+      leaveTable();
+      const pos = insertBlock(view, newTableText());
+      openCell(pos, 0, 0, true);
+    },
+    tableAction,
+    wrapCell(before, after, sample) {
+      const el = cellInput();
+      if (!el || !active()) return false;
+      const end = el.value.length;
+      const r = wrapText(el.value, el.selectionStart ?? end, el.selectionEnd ?? end, before, after, sample);
+      el.value = r.value;
+      el.size = Math.max(6, r.value.length + 1);
+      cellHandlers.input(el);
+      el.focus();
+      el.setSelectionRange(r.start, r.end);
       return true;
     },
-    tableAction(target, action) {
-      const edit = tableActionAt(view.state.doc.toString(), target, action);
-      if (!edit) return null;
-      apply(edit.change);
-      return edit.next ? cell(target.pos, edit.next.row, edit.next.col) : null;
-    },
-    nextTableCell(target) {
-      const table = tableAt(view.state.doc.toString(), target.pos);
-      const next = table && nextCell(table, target);
-      return next ? cell(target.pos, next.row, next.col) : null;
-    },
+    leaveTable: () => leaveTable(),
+    focusCell: () => focusCell(false),
     destroy() {
       view.destroy();
     },
