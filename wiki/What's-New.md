@@ -1,5 +1,13 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.17.0 (19 December 2026)
+
+- **Republishing a page whose parent page is gone.** An archived page whose parent page no longer exists isn't republished on its own any more. Its preview explains why and offers *Republish as draft*, so you can choose another page to put it under.
+- **Save changes without publishing them.** Saving a published post or page keeps your changes aside, marked *Changed, not published*, while the site keeps showing the published version. Publish them, or discard them, when you're ready.
+- **Publish everything in one go.** A *Publish* button in the lists shows the saved changes and the drafts marked *Ready to publish*. Choose which ones go out, and they're published together, with one build of the site.
+- **Draft pages under draft pages.** A draft page can go under another draft page, and the drafts show as a tree in *Pages*. Publishing the top page can publish the pages under it too, all at once, so the site is built only once.
+- **New post and New page buttons in the lists.** *Posts* has a *New post* button and *Pages* a *New page* button, so a new one can be started from the list you're in.
+
 ## 1.16.0 (19 December 2026)
 
 - **Edit tables right in the table.** Tap a cell to type in it. A table toolbar appears for adding, moving and deleting rows and columns and for setting alignment.
