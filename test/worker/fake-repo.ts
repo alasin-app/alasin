@@ -227,7 +227,7 @@ export class FakeRepo {
       const files: { filename: string; status: string }[] = [];
       for (const [p, sha] of to) if (from.get(p) !== sha) files.push({ filename: p, status: from.has(p) ? "modified" : "added" });
       for (const [p] of from) if (!to.has(p)) files.push({ filename: p, status: "removed" });
-      return json({ sha: path.slice("/commits/".length), files });
+      return json({ sha: path.slice("/commits/".length), commit: { message: commit.message }, files });
     }
     if (req.method === "GET" && path.startsWith("/compare/")) {
       const [base, head] = path.slice("/compare/".length).split("...") as [string, string];

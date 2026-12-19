@@ -59,16 +59,32 @@ export function contentPath(config: AlasinConfig, type: "post" | "page", slug: s
   return `${type === "post" ? site.posts_dir : site.pages_dir}/${file.replace(/^\/+/, "")}`;
 }
 
-/** The draft-only front matter key holding the parent folder a new page goes under; removed on publishing. */
+/**
+ * The draft-only front matter key holding the parent a new page goes under,
+ * removed on publishing: a published page's folder (`event2026`), or another
+ * draft page, by its draft ID (`draft:<draftId>`), while that one isn't
+ * published yet.
+ */
 export const DRAFT_PARENT = "draftParent";
+
+/** `draftParent` naming a draft page as the parent. */
+export const draftParentRef = (draftId: string): string => `draft:${draftId}`;
+
+/** The draft ID a `draftParent` value names (`draft:<draftId>`), or null if it names a folder. */
+export function parentDraftOf(value: string): string | null {
+  const m = /^draft:([0-9A-HJKMNP-TV-Z]{26})$/.exec(value);
+  return m ? m[1]! : null;
+}
 
 export interface DraftInfo {
   title: string;
   date: string;
   /** The slug for the file name: the draft's own, or one made from the title. */
   slug: string;
-  /** The parent folder a draft page goes under (`draftParent`), "" if none; null if it isn't a valid folder. */
+  /** The parent folder a draft page goes under (`draftParent`), "" if none or a draft; null if it isn't a valid folder. */
   parent: string | null;
+  /** The draft page it goes under (`draftParent: draft:<draftId>`), or null. */
+  parentDraft: string | null;
 }
 
 /** Title, date and slug of a draft file, or null if it has no front matter. */
@@ -79,8 +95,17 @@ export function draftInfo(text: string): DraftInfo | null {
   const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
   const title = str(fields.get("title")).trim();
   const own = slugify(str(fields.get("slug")));
-  const parent = str(fields.get(DRAFT_PARENT)).trim().replace(/^\/+|\/+$/g, "");
-  return { title, date: str(fields.get("date")), slug: own !== "untitled" ? own : title ? slugify(title) : "", parent: validParent(parent) ? parent : null };
+  const raw = str(fields.get(DRAFT_PARENT)).trim();
+  const parentDraft = parentDraftOf(raw);
+  // `draft:` that isn't a draft ID is no folder either.
+  const parent = parentDraft ? "" : raw.startsWith("draft:") ? null : raw.replace(/^\/+|\/+$/g, "");
+  return {
+    title,
+    date: str(fields.get("date")),
+    slug: own !== "untitled" ? own : title ? slugify(title) : "",
+    parent: parent !== null && validParent(parent) ? parent : null,
+    parentDraft,
+  };
 }
 
 /** A `url` field value from `[site] post_url` / `page_url`; `parent` as in `contentPath`. */

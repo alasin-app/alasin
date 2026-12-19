@@ -18,13 +18,10 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { isUlid } from "../../shared/ulid";
-import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { ConflictError, Repo } from "../lib/repo";
-import { copyDraftImages, mediaSettings, MissingImageError } from "../lib/publish-media";
-import { pageParentOf, usesParent } from "../../shared/page-parent";
-import { menuAncestors, parentPageExists, withMenuEntry } from "../lib/page-tree";
-import { contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, publishedText } from "../../shared/publish";
+import { draftPath, planPublish, publishedPathIn } from "../lib/publish-drafts";
+import { draftInfo, parseDay } from "../../shared/publish";
 import { lockedBy } from "../lib/lock-check";
 import { logError } from "../lib/log";
 import { getUserToken } from "../session";
@@ -35,9 +32,7 @@ export type DraftType = (typeof DRAFT_TYPES)[number];
 /** Largest draft file accepted, in bytes (Markdown text; images are stored separately). */
 export const MAX_DRAFT_BYTES = 1024 * 1024;
 
-export function draftPath(config: AlasinConfig, type: DraftType, id: string): string {
-  return `${config.drafts.dir}/${type}s/${id}.md`;
-}
+export { draftPath };
 
 async function repoFor(c: Context<AppEnv>): Promise<Repo> {
   const { github } = c.get("config");
@@ -140,6 +135,8 @@ const publishBody = z.strictObject({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** The edit lock this editor holds: publishing is refused while someone else holds it. */
   lockId: z.string().max(64).optional(),
+  /** A draft page: publish the draft pages under it too, in the same commit (see publish-drafts.ts). */
+  tree: z.boolean().optional(),
 });
 
 /**
@@ -156,6 +153,9 @@ const publishBody = z.strictObject({
  * The text published is the saved draft's, or the editor's when it sends its
  * unsaved changes (`content`): then they are not committed to the draft first,
  * and stay on the device if publishing fails.
+ *
+ * A draft page with draft pages under it publishes them too with `tree`, all
+ * in the one commit; without it they stay drafts, under its folder.
  */
 drafts.post("/:type/:id/publish", async (c) => {
   const p = params(c);
@@ -195,57 +195,31 @@ drafts.post("/:type/:id/publish", async (c) => {
   }
   const text = given ?? file!.content;
   const info = draftInfo(text);
-  if (!info) return c.json({ error: "invalid", message: "The draft's front matter can't be read." }, 422);
-  if (!info.title) return c.json({ error: "no_title", message: "Give the draft a title before publishing." }, 422);
-  const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
-  // A page goes under the parent page chosen for it (`{parent}`), kept in the draft until now.
-  const parent = p.type === "page" ? info.parent : "";
-  if (parent === null) return c.json({ error: "invalid", message: "The page this draft goes under can't be read." }, 422);
-  if (parent && parent.split("/").pop() === info.slug) {
-    return c.json({ error: "exists", message: "A page can't have the same address as the page it's under. Change the slug and try again." }, 409);
-  }
-  const target = contentPath(config, p.type, info.slug, day, parent);
-  // Not into a folder without its page (deleted or moved since the draft chose it).
-  if (parent && usesParent(config.site.page_filename) && !(await parentPageExists(repo, config.site.pages_dir, parent))) {
-    return c.json({ error: "no_parent", message: "The page this draft goes under no longer exists. Choose another page for \"Under\"." }, 422);
-  }
+  const day = parseDay(parsed.data.day) ?? parseDay(info?.date) ?? parseDay(new Date().toISOString())!;
 
-  let urls: Map<string, string>;
-  try {
-    urls = await copyDraftImages(c.var.drafts, c.var.media, draftImageRefs(text), day, mediaSettings(config));
-  } catch (err) {
-    if (err instanceof MissingImageError) {
-      return c.json({ error: "missing_image", message: `An image or file in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
-    }
-    throw err;
-  }
-
-  let content = publishedText(text, urls, maintainedFields(config, p.type, info, day, { url: true, parent: pageParentOf(config.site.pages_dir, target) }));
-  // Its entry in the menu (`[site] page_menu`), under the page it goes under.
-  if (p.type === "page" && config.site.page_menu) {
-    const rel = target.slice(config.site.pages_dir.length + 1);
-    content = withMenuEntry(config, rel, content, await menuAncestors(repo, config, rel));
-  }
+  const plan = await planPublish(c, repo, { type: p.type, id: p.id, text, sha: file?.sha ?? null, day }, { tree: p.type === "page" && !!parsed.data.tree });
+  if (plan instanceof Response) return plan;
   const kind = p.type === "post" ? "post" : "page";
   try {
-    const result = await repo.commit(
-      [{ path: target, content, expectedSha: null }, ...(file ? [{ path: source, content: null, expectedSha: file.sha }] : [])],
-      `Publish ${kind}: ${info.title.replace(/\s+/g, " ")}`,
-    );
-    // The draft's images now live in MEDIA (those it used) or are no longer needed.
-    try {
-      const listed = await c.var.drafts.list({ prefix: `${p.id}/`, limit: 1000 });
-      if (listed.objects.length) await c.var.drafts.delete(listed.objects.map((o) => o.key));
-    } catch (err) {
-      // Left for the daily orphan cleanup.
-      logError({ rid: c.get("requestId"), event: "draft_media_cleanup_failed", uid: c.get("session").uid }, err);
+    const result = await repo.commit(plan.changes, plan.message);
+    // The drafts' images now live in MEDIA (those they used) or are no longer needed.
+    for (const d of plan.published) {
+      try {
+        const listed = await c.var.drafts.list({ prefix: `${d.id}/`, limit: 1000 });
+        if (listed.objects.length) await c.var.drafts.delete(listed.objects.map((o) => o.key));
+      } catch (err) {
+        // Left for the daily orphan cleanup.
+        logError({ rid: c.get("requestId"), event: "draft_media_cleanup_failed", uid: c.get("session").uid }, err);
+      }
     }
-    return c.json({ path: target, commit: result.commit });
+    return c.json({ path: plan.published[0]!.path, commit: result.commit, published: plan.published, moved: plan.moved });
   } catch (err) {
     if (err instanceof ConflictError) {
-      return err.path === target
-        ? c.json({ error: "exists", message: `A ${kind} already exists at ${target}. Change the slug and try again.` }, 409)
-        : c.json({ error: "conflict", message: "This draft was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
+      const taken = plan.published.find((d) => d.path === err.path);
+      if (taken) return c.json({ error: "exists", message: `A ${taken.id === p.id ? kind : "page"} already exists at ${taken.path}. Change the slug and try again.` }, 409);
+      return err.path === source
+        ? changedElsewhere()
+        : c.json({ error: "conflict", message: "A draft under this page was changed somewhere else meanwhile. Reload and try again." }, 409);
     }
     throw err;
   }
@@ -265,6 +239,9 @@ drafts.get("/:type/:id/fate", async (c) => {
   if (await repo.getFile(source)) return c.json({ state: "draft" });
   const change = await repo.lastChangeOf(source);
   if (!change) return c.json({ state: "unknown" });
+  // A commit that published several drafts says which went where.
+  const trailer = publishedPathIn(change.message, p.id);
+  if (trailer) return c.json({ state: "published", path: trailer, exists: (await repo.getFile(trailer)) !== null });
   const moved = change.files.find((f) => f.previous_filename === source);
   if (moved?.filename.startsWith(`${config.bin.dir}/`)) return c.json({ state: "bin", path: moved.filename });
   const dir = p.type === "post" ? config.site.posts_dir : config.site.pages_dir;

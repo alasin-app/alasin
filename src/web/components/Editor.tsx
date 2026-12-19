@@ -56,6 +56,8 @@ import { deleteLocalDraft, getLocalDraft, putLocalDraft } from "../lib/local-dra
 import { type DraftKind, navigate } from "../lib/router";
 import { ulid } from "../../shared/ulid";
 import { pageParentOf, subpageFolder, within } from "../../shared/page-parent";
+import { parentDraftOf } from "../../shared/publish";
+import { draftsUnder, withDraftChoices } from "../lib/page-tree";
 import { type ContentItem, mediaUsage, valueCounts } from "../lib/content-index";
 import { useContent } from "../lib/use-content";
 import { TagsInput } from "./TagsInput";
@@ -264,6 +266,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
   // the tags in use to suggest while typing.
   const { content: siteContent } = useContent(me);
   const publishedItems = useMemo(() => siteContent?.items.filter((i) => i.state === "published") ?? [], [siteContent]);
+  const draftPages = useMemo(() => siteContent?.items.filter((i) => i.state === "draft" && i.kind === "page") ?? [], [siteContent]);
   const mediaUsed = useMemo(() => (siteContent ? mediaUsage(siteContent) : null), [siteContent]);
   const knownTags = useMemo(() => valueCounts(siteContent?.items ?? [], (i) => i.tags), [siteContent]);
   // Everyone who has written (one entry per person, most posts first), then the users who haven't yet.
@@ -636,18 +639,20 @@ export function Editor(props: { me: Me; source: EditSource }) {
    * same commit rather than saved to the draft first; if publishing fails,
    * they're still in this device's copy.
    */
-  const publish = async () => {
+  const publish = async (tree = false) => {
     if (!state || source.kind !== "draft" || !canSave()) return;
     const changes = unsaved || !state.sha ? prepareSave(state.doc, state.site, { rich: mode === "rich", saved: state.savedContent, draft: true }).content : undefined;
     setStatus("publishing");
     setMessage(null);
     try {
-      const res = await api<{ path: string }>(`/api/drafts/${type}/${source.id}/publish`, {
+      const res = await api<{ path: string; published?: { type: DraftKind; id: string }[] }>(`/api/drafts/${type}/${source.id}/publish`, {
         method: "POST",
         // The post's day as the author sees it, for folders named by date.
-        body: { sha: state.sha ?? null, content: changes, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined, lockId: lock.lockId },
+        body: { sha: state.sha ?? null, content: changes, day: toLocalInput(state.doc.form.date).slice(0, 10) || undefined, lockId: lock.lockId, ...(tree ? { tree } : {}) },
       });
       await deleteLocalDraft(me.user.id, type, localId);
+      // The pages published with it: this device's copies of them are no longer needed.
+      for (const d of res.published ?? []) if (d.id !== source.id) await deleteLocalDraft(me.user.id, d.type, d.id);
       setPublished(res.path);
     } catch (err) {
       setStatus("error");
@@ -910,10 +915,21 @@ export function Editor(props: { me: Me; source: EditSource }) {
   const chooseParent = isDraft && type === "page" && !!state.site.pageParents;
   const moveParent = !isDraft && type === "page" && !!state.site.pageParents && source.kind === "file" && source.path.startsWith(`${pagesDir}/`);
   const currentParent = chooseParent ? f.parent : moveParent && source.kind === "file" ? pageParentOf(pagesDir, source.path) : "";
-  const parentChoices =
+  const folderChoices =
     chooseParent || moveParent
-      ? pageParentChoices(publishedItems, pagesDir, currentParent, moveParent && source.kind === "file" ? subpageFolder(source.path.slice(pagesDir.length + 1)) : null)
+      ? pageParentChoices(publishedItems, pagesDir, parentDraftOf(currentParent) ? "" : currentParent, moveParent && source.kind === "file" ? subpageFolder(source.path.slice(pagesDir.length + 1)) : null)
       : [];
+  // A draft page can also go under another draft page (published together, see publishTree).
+  const parentChoices =
+    chooseParent && source.kind === "draft"
+      ? withDraftChoices(folderChoices, draftPages, source.id)
+      : folderChoices.map((c) => ({ value: c.folder, title: c.title, depth: c.depth, draft: false }));
+  // A chosen draft parent no longer there (published or deleted meanwhile) stays a choice.
+  if (currentParent && !parentChoices.some((c) => c.value === currentParent)) parentChoices.push({ value: currentParent, title: currentParent, depth: 0, draft: false });
+  /** The draft page this one goes under, while it isn't published: it can't be published alone. */
+  const parentDraft = chooseParent ? draftPages.find((d) => d.draftId && d.draftId === parentDraftOf(f.parent)) : undefined;
+  /** The draft pages under this one, published with it if the writer chooses. */
+  const subDrafts = isDraft && type === "page" && source.kind === "draft" ? draftsUnder(draftPages, source.id) : [];
   const sameAddress =
     isDraft && f.slug
       ? publishedItems.find((i) => i.kind === type && i.slug === f.slug && (!chooseParent || pageParentOf(pagesDir, i.path) === f.parent))
@@ -961,6 +977,8 @@ export function Editor(props: { me: Me; source: EditSource }) {
               } else if (!hasAuthor(f)) {
                 setMessage(t("editor.needAuthor"));
                 setDetailsSheet("edit");
+              } else if (parentDraft) {
+                setMessage(t("editor.parentIsDraft", { title: parentDraft.title }));
               } else setPublishOpen(true);
             }}
             disabled={status === "saving" || status === "publishing" || uploading || markdownError || conflict || readOnly}
@@ -1320,8 +1338,19 @@ export function Editor(props: { me: Me; source: EditSource }) {
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
         title={t("editor.publishTitle", { title: f.title.trim() })}
-        message={t(type === "post" ? "editor.publishMessagePost" : "editor.publishMessagePage")}
-        actions={[{ label: t("editor.publish"), onSelect: () => void publish() }]}
+        message={
+          subDrafts.length
+            ? t("editor.publishMessageTree", { n: String(subDrafts.length) })
+            : t(type === "post" ? "editor.publishMessagePost" : "editor.publishMessagePage")
+        }
+        actions={
+          subDrafts.length
+            ? [
+                { label: t("editor.publishTree", { n: String(subDrafts.length) }), onSelect: () => void publish(true) },
+                { label: t("editor.publishPageOnly"), onSelect: () => void publish() },
+              ]
+            : [{ label: t("editor.publish"), onSelect: () => void publish() }]
+        }
         cancelLabel={t("common.cancel")}
       />
 
@@ -1418,7 +1447,7 @@ export function Editor(props: { me: Me; source: EditSource }) {
                 >
                   <option value="">{t("editor.topLevelPage")}</option>
                   {parentChoices.map((c) => (
-                    <option value={c.folder}>{`${"\u2003".repeat(c.depth)}${c.title}`}</option>
+                    <option value={c.value}>{`${"\u2003".repeat(c.depth)}${c.draft ? t("editor.draftChoice", { title: c.title }) : c.title}`}</option>
                   ))}
                 </select>
               </li>
