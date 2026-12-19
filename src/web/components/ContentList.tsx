@@ -9,7 +9,8 @@
 import { ArrowDownUp, Check, ChevronDown, ChevronRight, RotateCw, Search as SearchIcon, Share, X } from "lucide-preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { categoryTree, isCategory } from "../../shared/categories";
-import { api, ApiError, avatarUrl, type Me } from "../lib/api";
+import { ApiError, avatarUrl, type Me } from "../lib/api";
+import { deleteArchived, rememberListSearch, republishArchived } from "../lib/archived";
 import { authorKey, authorName, authorUser } from "../lib/authors";
 import { type ContentItem, type ItemKind, valueCounts } from "../lib/content-index";
 import { getLanguage, t, useLanguage } from "../lib/i18n";
@@ -24,7 +25,7 @@ import { pageTree } from "../lib/page-tree";
 import { PickerSheet } from "./PickerSheet";
 import { ActionSheet } from "./Sheet";
 
-/** Where a row leads; null while it can't be opened yet (archived items, the Bin). */
+/** Where a row leads; null for archived items (a sheet with Preview, Republish and Delete) and the Bin. */
 export function routeFor(item: ContentItem): Route | null {
   if (item.state === "draft" && item.draftId && item.path.endsWith(`/${item.draftId}.md`)) {
     return { name: "editor", type: item.kind, id: item.draftId };
@@ -165,25 +166,28 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
   const [republishing, setRepublishing] = useState<ContentItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const deleteArchived = async (item: ContentItem) => {
+  const act = async (run: () => Promise<void>) => {
     setActionError(null);
     try {
-      await api("/api/bin/delete", { method: "POST", body: { path: item.path, sha: item.sha } });
-      refresh();
+      await run();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : t("error.generic"));
     }
   };
-
-  const republish = async (item: ContentItem) => {
-    setActionError(null);
-    try {
-      const res = await api<{ path: string }>("/api/lifecycle", { method: "POST", body: { action: "republish", path: item.path, sha: item.sha } });
+  const remove = (item: ContentItem) =>
+    act(async () => {
+      await deleteArchived(item);
       refresh();
-      navigate({ name: "file", path: res.path });
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : t("error.generic"));
-    }
+    });
+  const republish = (item: ContentItem) =>
+    act(async () => {
+      const path = await republishArchived(item);
+      refresh();
+      navigate({ name: "file", path });
+    });
+  const preview = (item: ContentItem) => {
+    rememberListSearch(location.search);
+    navigate({ name: "archived", path: item.path });
   };
   /** Years whose posts are shown; the current year to begin with. */
   const [openYears, setOpenYears] = useState<Set<string>>(() => new Set([String(new Date().getFullYear())]));
@@ -402,8 +406,9 @@ export function ContentList(props: { me: Me; kind: ItemKind }) {
         actions={
           republishing
             ? [
+                { label: t("content.preview"), onSelect: () => preview(republishing) },
                 { label: t("content.republish"), onSelect: () => void republish(republishing) },
-                { label: t("editor.delete"), destructive: true, onSelect: () => void deleteArchived(republishing) },
+                { label: t("editor.delete"), destructive: true, onSelect: () => void remove(republishing) },
               ]
             : []
         }

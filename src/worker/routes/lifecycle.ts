@@ -15,7 +15,6 @@
 
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import type { AlasinConfig } from "../../shared/config/schema";
 import { pageParentOf, usesParent } from "../../shared/page-parent";
 import { DRAFT_PARENT, draftInfo, maintainedFields, parseDay, withFields } from "../../shared/publish";
 import { ulid } from "../../shared/ulid";
@@ -24,6 +23,7 @@ import { ConflictError, Repo } from "../lib/repo";
 import { getUserToken } from "../session";
 import { draftPath } from "./drafts";
 import { lockedBy } from "../lib/lock-check";
+import { archivedOrigin, publishedKind } from "../lib/content-paths";
 import { menuAncestors, refuseWithSubpages, withMenuEntry } from "../lib/page-tree";
 
 const ACTIONS = ["unpublish", "archive", "republish"] as const;
@@ -41,23 +41,6 @@ const body = z.strictObject({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
 });
-
-const safe = (path: string) => path.endsWith(".md") && !path.startsWith("/") && !path.split("/").some((s) => s === ".." || s === "." || s === "");
-
-/** The kind of a published path, or null. */
-function publishedKind(config: AlasinConfig, path: string): "post" | "page" | null {
-  if (!safe(path)) return null;
-  if (path.startsWith(`${config.site.posts_dir}/`)) return "post";
-  if (path.startsWith(`${config.site.pages_dir}/`)) return "page";
-  return null;
-}
-
-/** The published path an archived path came from, or null. */
-function archivedOrigin(config: AlasinConfig, path: string): string | null {
-  if (!safe(path) || !path.startsWith(`${config.archive.dir}/`)) return null;
-  const origin = path.slice(config.archive.dir.length + 1);
-  return publishedKind(config, origin) ? origin : null;
-}
 
 const MESSAGES: Record<Action, string> = { unpublish: "Unpublish", archive: "Archive", republish: "Republish" };
 
