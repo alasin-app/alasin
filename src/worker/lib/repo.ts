@@ -54,6 +54,9 @@ function encodePath(path: string): string {
 }
 
 export class Repo {
+  /** GitHub requests made so far: a Worker request may make only a few (50 on the Free plan). */
+  requests = 0;
+
   constructor(
     private readonly token: string,
     private readonly owner: string,
@@ -62,6 +65,7 @@ export class Repo {
   ) {}
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T | null }> {
+    this.requests++;
     const res = await fetch(`${API}/repos/${this.owner}/${this.name}${path}`, {
       method,
       headers: {
@@ -97,6 +101,7 @@ export class Repo {
 
   /** A file's bytes on the branch as GitHub sends them (not limited to 1 MB like getFile), or null if it doesn't exist. */
   async getRaw(path: string): Promise<Response | null> {
+    this.requests++;
     const res = await fetch(`${API}/repos/${this.owner}/${this.name}/contents/${encodePath(path)}?ref=${encodeURIComponent(this.branch)}`, {
       headers: { Authorization: `Bearer ${this.token}`, Accept: "application/vnd.github.raw", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Alasin" },
     });
@@ -159,6 +164,7 @@ ${paths.map((_, i) => `    p${i}: object(expression: $p${i}) { ... on Blob { oid
   }
 
   private async graphql<T>(query: string, variables: Record<string, string>): Promise<T> {
+    this.requests++;
     const res = await fetch("https://api.github.com/graphql", {
       method: "POST",
       headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json", "User-Agent": "Alasin" },

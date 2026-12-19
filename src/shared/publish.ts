@@ -67,6 +67,40 @@ export function contentPath(config: AlasinConfig, type: "post" | "page", slug: s
  */
 export const DRAFT_PARENT = "draftParent";
 
+/**
+ * A pending change: an edit of a published post or page, saved but not
+ * published. It is kept as a draft (in the drafts folder, so not built), with
+ * the path it changes (`draftOf`) and the blob SHA of the published version it
+ * was made from (`draftBase`).
+ */
+export const DRAFT_OF = "draftOf";
+export const DRAFT_BASE = "draftBase";
+/** A draft marked ready: the Publish sheet offers it checked. */
+export const DRAFT_READY = "draftReady";
+
+/** The fields only drafts have, removed on publishing. */
+const DRAFT_ONLY = ["draft", "draftId", DRAFT_PARENT, DRAFT_OF, DRAFT_BASE, DRAFT_READY];
+
+/** A pending change's file: the edited text with its draft ID, the path it changes and the version it was made from. */
+export function pendingText(text: string, id: string, of: string, base: string): string {
+  return withFields(text, [["draftId", id], [DRAFT_OF, of], [DRAFT_BASE, base]]);
+}
+
+/** The edited text of a pending change, without the fields that make it one. */
+export function stripPending(text: string): string {
+  return withFields(text, [["draftId", undefined], [DRAFT_OF, undefined], [DRAFT_BASE, undefined]]);
+}
+
+/** What a pending change changes, or null if the draft isn't one. */
+export function pendingOf(text: string): { of: string; base: string } | null {
+  const split = splitFrontMatter(text);
+  if (!split) return null;
+  const fields = parseFields(split.format, split.raw);
+  const of = fields.get(DRAFT_OF);
+  const base = fields.get(DRAFT_BASE);
+  return typeof of === "string" && of && typeof base === "string" && /^[0-9a-f]{40}$/.test(base) ? { of, base } : null;
+}
+
 /** `draftParent` naming a draft page as the parent. */
 export const draftParentRef = (draftId: string): string => `draft:${draftId}`;
 
@@ -152,9 +186,9 @@ export function maintainedFields(
 
 /**
  * The published file: draft image URLs replaced by their public ones, no
- * `draft` key (Hugo's default is published), no `draftId` or `draftParent`, plus `extra`
+ * `draft` key (Hugo's default is published), none of the draft-only fields, plus `extra`
  * fields. Everything else in the front matter stays exactly as written.
  */
 export function publishedText(text: string, urls: Map<string, string>, extra: [string, unknown][] = []): string {
-  return withFields(replaceImageUrls(text, urls), [["draft", undefined], ["draftId", undefined], [DRAFT_PARENT, undefined], ...extra]);
+  return withFields(replaceImageUrls(text, urls), [...DRAFT_ONLY.map((k): [string, unknown] => [k, undefined]), ...extra]);
 }

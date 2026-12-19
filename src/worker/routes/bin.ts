@@ -20,6 +20,7 @@ import type { AppEnv } from "../app";
 import { lockedBy } from "../lib/lock-check";
 import { refuseWithSubpages } from "../lib/page-tree";
 import { readDraftPages } from "../lib/publish-drafts";
+import { refuseWithPending } from "../lib/pending";
 import { logError } from "../lib/log";
 import { ConflictError, Repo } from "../lib/repo";
 import { getUserToken } from "../session";
@@ -79,7 +80,7 @@ bin.post("/delete", async (c) => {
   const repo = await repoFor(c);
   const file = await repo.getFile(path);
   if (!file) return c.json({ error: "not_found", message: "This file no longer exists." }, 404);
-  const refused = await refuseWithSubpages(c, repo, path);
+  const refused = (await refuseWithSubpages(c, repo, path)) ?? (what.draftId ? null : await refuseWithPending(c, repo, [path]));
   if (refused) return refused;
   // Not a draft page that other drafts go under: they'd be left without their parent.
   if (what.kind === "page" && what.draftId) {

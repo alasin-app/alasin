@@ -17,9 +17,11 @@
 //   GET  /api/content/changes?base=  files changed since a commit (GitHub's compare, unparsed)
 //   POST /api/content/files {paths}  the text of some files (GraphQL, unparsed), up to 100
 //   POST /api/content/history {paths}  each file's last commit: who and when (GraphQL, unparsed), up to 50
-//   GET  /api/content/file?path=     one published post or page {content, sha}
+//   GET  /api/content/file?path=     one published post or page {content, sha, pending?}
 //   GET  /api/content/asset?path=    an image of a page bundle, to show in the editor (never changed)
-//   PUT  /api/content/file           save one (see below)
+//   PUT  /api/content/file           save one, published at once (see below)
+//   PUT  /api/content/pending        save an edit of one without publishing it (a pending change)
+//   POST /api/content/pending/discard  drop a pending change
 //   POST /api/content/move {path, sha, parent}  move a page under another page (see below)
 //
 // With the last two, a cached index is brought up to date by reading only
@@ -30,17 +32,18 @@ import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import type { AppEnv } from "../app";
 import { GitHubError } from "../lib/github";
-import { copyDraftImages, mediaSettings, MissingImageError } from "../lib/publish-media";
-import { ConflictError, type FileChange, Repo } from "../lib/repo";
-import { pageName, pageParent, pageParentOf, placedPage, subpageFolder, usesParent, validParent, within } from "../../shared/page-parent";
-import { followedUrl, menuAncestors, menuSubtreeChanges, pageTreeChanges, parentPageExists, withMenuEntry } from "../lib/page-tree";
-import { aliasesAfter, contentPath, draftImageRefs, draftInfo, maintainedFields, parseDay, replaceImageUrls, withFields } from "../../shared/publish";
-import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
+import { ConflictError, Repo } from "../lib/repo";
+import { pageName, pageParent, placedPage, subpageFolder, usesParent, validParent, within } from "../../shared/page-parent";
+import { followedUrl, menuAncestors, pageTreeChanges, parentPageExists, withMenuEntry } from "../lib/page-tree";
+import { draftInfo, maintainedFields, parseDay, pendingText, stripPending, withFields } from "../../shared/publish";
 import { isUlid } from "../../shared/ulid";
 import { contentRoot } from "../../shared/content-root";
 import { bundleImageType, isPlainPath } from "../../shared/bundle-files";
 import { archivedOrigin, publishedKind } from "../lib/content-paths";
 import { lockedBy } from "../lib/lock-check";
+import { planUpdate } from "../lib/update-file";
+import { pendingFor, refuseWithPending } from "../lib/pending";
+import { draftPath } from "../lib/publish-drafts";
 import { logError } from "../lib/log";
 import { getUserToken } from "../session";
 
@@ -193,9 +196,108 @@ async function repoFor(c: Context<AppEnv>): Promise<Repo> {
 content.get("/file", async (c) => {
   const path = c.req.query("path") ?? "";
   if (!publishedKind(c.get("config"), path) && !archivedOrigin(c.get("config"), path)) return c.json({ error: "not_found", message: "No such post or page." }, 404);
-  const file = await (await repoFor(c)).getFile(path);
+  const repo = await repoFor(c);
+  const file = await repo.getFile(path);
   if (!file) return c.json({ error: "not_found", message: "No such post or page." }, 404);
-  return c.json({ path, content: file.content, sha: file.sha });
+  // Its pending change, if it has one: the text being edited, without the fields that make it one.
+  const pending = publishedKind(c.get("config"), path) ? await pendingFor(repo, c.get("config"), path) : null;
+  return c.json({
+    path,
+    content: file.content,
+    sha: file.sha,
+    ...(pending ? { pending: { id: pending.id, content: stripPending(pending.text), sha: pending.sha, base: pending.pending.base } } : {}),
+  });
+});
+
+const pendingBody = z.strictObject({
+  /** The published file it changes. */
+  path: z.string().max(512),
+  /** Its draft ID: the editing session's, where its photos were uploaded. */
+  id: z.string().refine(isUlid),
+  content: z.string(),
+  /** Blob SHA of the pending change being replaced; null for a new one. */
+  sha: z.string().regex(SHA).nullable(),
+  /** Blob SHA of the published version the change was made from. */
+  base: z.string().regex(SHA),
+  lockId: z.string().max(64).optional(),
+});
+
+/**
+ * Saving an edit of a published post or page without publishing it: it's
+ * committed as a pending change to the drafts folder (not built), and goes on
+ * the site only with POST /api/publish. One per file: a second, from another
+ * device, is refused, so that one is opened instead.
+ */
+content.put("/pending", async (c) => {
+  if (Number(c.req.header("Content-Length") ?? "0") > MAX_FILE_BYTES * 2) return c.json({ error: "too_large", message: "The text is too large." }, 413);
+  const parsed = pendingBody.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
+  const config = c.get("config");
+  const { path, id, content: text, sha, base } = parsed.data;
+  const kind = publishedKind(config, path);
+  if (!kind) return c.json({ error: "not_found", message: "No such post or page." }, 404);
+  if (new TextEncoder().encode(text).length > MAX_FILE_BYTES) return c.json({ error: "too_large", message: "The text is too large." }, 413);
+  if (!draftInfo(text)) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
+  const locked = await lockedBy(c, `file:${path}`, parsed.data.lockId);
+  if (locked) return locked;
+  const { success } = await c.env.RL_COMMIT.limit({ key: `commit:${c.get("session").uid}` });
+  if (!success) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
+
+  const repo = await repoFor(c);
+  const changedElsewhere = () =>
+    c.json({ error: "conflict", message: "This was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
+  const existing = await pendingFor(repo, config, path);
+  if (sha === null) {
+    // A new pending change: of the version on the site, and the only one.
+    if (existing) return changedElsewhere();
+    const published = await repo.getFile(path);
+    if (!published) return c.json({ error: "not_found", message: "This file no longer exists." }, 404);
+    if (published.sha !== base) return changedElsewhere();
+  } else if (!existing || existing.id !== id || existing.sha !== sha) {
+    return changedElsewhere();
+  }
+  const target = draftPath(config, kind, id);
+  const title = (draftInfo(text)!.title || path).replace(/\s+/g, " ");
+  try {
+    const result = await repo.commit([{ path: target, content: pendingText(text, id, path, base), expectedSha: sha }], `Save changes to ${kind}: ${title}`);
+    return c.json({ id, sha: result.shas[target], commit: result.commit });
+  } catch (err) {
+    if (err instanceof ConflictError) return changedElsewhere();
+    throw err;
+  }
+});
+
+/** Discarding a pending change: its draft file is removed, and the photos added with it. */
+content.post("/pending/discard", async (c) => {
+  const parsed = z
+    .strictObject({ path: z.string().max(512), id: z.string().refine(isUlid), sha: z.string().regex(SHA), lockId: z.string().max(64).optional() })
+    .safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "invalid", message: "Invalid request." }, 400);
+  const config = c.get("config");
+  const { path, id, sha } = parsed.data;
+  const kind = publishedKind(config, path);
+  if (!kind) return c.json({ error: "not_found", message: "No such post or page." }, 404);
+  const locked = await lockedBy(c, `file:${path}`, parsed.data.lockId);
+  if (locked) return locked;
+  const { success } = await c.env.RL_COMMIT.limit({ key: `commit:${c.get("session").uid}` });
+  if (!success) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
+  const repo = await repoFor(c);
+  const existing = await pendingFor(repo, config, path);
+  if (!existing || existing.id !== id) return c.json({ error: "not_found", message: "These changes are no longer there. They may have been published or discarded already." }, 404);
+  if (existing.sha !== sha) return c.json({ error: "conflict", message: "These changes were saved again somewhere else. Reload to see them." }, 409);
+  try {
+    const result = await repo.commit([{ path: existing.path, content: null, expectedSha: sha }], `Discard changes to ${kind}: ${(existing.info.title || path).replace(/\s+/g, " ")}`);
+    try {
+      const listed = await c.var.drafts.list({ prefix: `${id}/`, limit: 1000 });
+      if (listed.objects.length) await c.var.drafts.delete(listed.objects.map((o) => o.key));
+    } catch (err) {
+      logError({ rid: c.get("requestId"), event: "draft_media_cleanup_failed", uid: c.get("session").uid }, err);
+    }
+    return c.json({ commit: result.commit });
+  } catch (err) {
+    if (err instanceof ConflictError) return c.json({ error: "conflict", message: "These changes were saved again somewhere else. Reload to see them." }, 409);
+    throw err;
+  }
 });
 
 /**
@@ -278,67 +380,12 @@ content.put("/file", async (c) => {
     return c.json({ error: "invalid", message: "Invalid editing session." }, 400);
   }
 
-  const day = parseDay(parsed.data.day) ?? parseDay(info.date) ?? parseDay(new Date().toISOString())!;
-  const refs = draftImageRefs(parsed.data.content);
-  let urls: Map<string, string>;
-  try {
-    urls = await copyDraftImages(c.var.drafts, c.var.media, refs, day, mediaSettings(config));
-  } catch (err) {
-    if (err instanceof MissingImageError) {
-      return c.json({ error: "missing_image", message: `An image or file in the text (${err.file}) no longer exists. Remove it and try again.` }, 422);
-    }
-    throw err;
-  }
-  // A new address or date: the file follows (not page bundles, whose folder holds other files).
-  // A page stays under its parent (`{parent}`), and what is under it moves with it.
-  const parents = kind === "page" && usesParent(config.site.page_filename);
-  const parent = parents ? pageParentOf(config.site.pages_dir, path) : "";
-  const rel = path.slice(config.site.pages_dir.length + 1);
-  // A page without a `slug` field keeps its file's name (not one made from its title): changing
-  // only its date mustn't rename it and move what is under it.
-  const split = parents ? splitFrontMatter(parsed.data.content) : null;
-  const fields = split ? parseFields(split.format, split.raw) : null;
-  const slug = fields && !String(fields.get("slug") ?? "").trim() ? pageName(rel) : info.slug;
-  if (updateUrl && parent && parent.split("/").pop() === slug) {
-    return c.json({ error: "exists", message: "A page can't have the same address as the page it's under. Choose another address." }, 409);
-  }
-  const moves = updateUrl && slug && !path.endsWith("/index.md");
-  const target = !moves
-    ? path
-    : parents && /(^|\/)([^/]+)\/\2\.md$/.test(rel)
-      ? `${config.site.pages_dir}/${placedPage(rel, parent, slug)}` // event2026/event2026.md: the folder is renamed too
-      : contentPath(config, kind, slug, day, parent);
   const repo = await repoFor(c);
-  const maintained = maintainedFields(config, kind, { slug }, day, { url: updateUrl === true, parent: parents ? pageParentOf(config.site.pages_dir, target) : "" });
-  // A page that moves (with what is under it) keeps its old address as an alias, as they do.
-  const oldUrl = fields?.get("url");
-  const newUrl = maintained.find(([k]) => k === "url")?.[1];
-  if (target !== path && typeof oldUrl === "string" && typeof newUrl === "string" && oldUrl !== newUrl) {
-    maintained.push(["aliases", aliasesAfter(fields!.get("aliases"), oldUrl, newUrl)]);
-  }
-  let text = withFields(replaceImageUrls(parsed.data.content, urls), maintained);
-  // Its menu entry (`[site] page_menu`), and those of the pages under it, which follow it in and out of the menu.
-  let below: FileChange[] = [];
-  if (parents && config.site.page_menu) {
-    const above = await menuAncestors(repo, config, target.slice(config.site.pages_dir.length + 1));
-    text = withMenuEntry(config, target.slice(config.site.pages_dir.length + 1), text, above);
-    if (target === path) below = await menuSubtreeChanges(repo, config, path, text, above);
-  }
-  const moved = parents && target !== path ? await pageTreeChanges(c, repo, path, target, text) : [];
-  if (moved instanceof Response) return moved;
-  const tree = [...moved, ...below];
-  const title = (info.title || path).replace(/\s+/g, " ");
+  const plan = await planUpdate(c, repo, { path, sha, content: parsed.data.content, day: parsed.data.day, updateUrl: updateUrl === true });
+  if (plan instanceof Response) return plan;
+  const { target, text } = plan;
   try {
-    const result = await repo.commit(
-      target === path
-        ? [{ path, content: text, expectedSha: sha }, ...tree]
-        : [
-            { path: target, content: text, expectedSha: null },
-            { path, content: null, expectedSha: sha },
-            ...tree,
-          ],
-      `Update ${kind}: ${title}`,
-    );
+    const result = await repo.commit(plan.changes, plan.message);
     // The photos added in this editing session now live in MEDIA. (Photos of
     // other drafts the text may refer to stay with their drafts.)
     if (editId && editPhotos?.objects.length) {
@@ -355,7 +402,7 @@ content.put("/file", async (c) => {
       if (err.path === target && target !== path) {
         return c.json({ error: "exists", message: `A ${kind} already exists at ${target}. Choose another address.` }, 409);
       }
-      if (tree.some((ch) => ch.path === err.path && ch.expectedSha === null)) {
+      if (plan.changes.some((ch) => ch.path === err.path && ch.expectedSha === null)) {
         return c.json({ error: "exists", message: `Something already exists at ${err.path}. Choose another address.` }, 409);
       }
       return c.json({ error: "conflict", message: "This was changed somewhere else since you opened it. Reload it to see the latest version." }, 409);
@@ -411,6 +458,8 @@ content.post("/move", async (c) => {
   const info = draftInfo(file.content);
   if (!info) return c.json({ error: "invalid", message: "The front matter can't be read." }, 422);
   if (pageParent(rel) === parent) return c.json({ path, content: file.content, sha: file.sha });
+  const pending = await refuseWithPending(c, repo, [path]);
+  if (pending) return pending;
   if (!(await parentPageExists(repo, pagesDir, parent))) return c.json({ error: "not_found", message: "The page to move it under no longer exists." }, 404);
 
   const target = `${pagesDir}/${placedPage(rel, parent, name)}`;

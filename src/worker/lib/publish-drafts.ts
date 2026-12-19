@@ -31,6 +31,7 @@ import {
   type DraftInfo,
   maintainedFields,
   parseDay,
+  pendingOf,
   publishedText,
   withFields,
   type Day,
@@ -71,21 +72,24 @@ export interface PublishPlan {
   message: string;
 }
 
-interface DraftFile {
+export interface DraftFile {
   id: string;
+  type: DraftType;
   path: string;
   sha: string;
   text: string;
   info: DraftInfo;
+  /** A pending change: the published file it changes and the version it was made from. */
+  pending: { of: string; base: string } | null;
 }
 
 export function draftPath(config: AlasinConfig, type: DraftType, id: string): string {
   return `${config.drafts.dir}/${type}s/${id}.md`;
 }
 
-/** Every draft page, with its SHA, text and front matter: one request. */
-export async function readDraftPages(repo: Repo, config: AlasinConfig): Promise<DraftFile[]> {
-  const dir = `${config.drafts.dir}/pages`;
+/** Every draft of a type (pending changes included), with its SHA, text and front matter: one request. */
+export async function readDrafts(repo: Repo, config: AlasinConfig, type: DraftType): Promise<DraftFile[]> {
+  const dir = `${config.drafts.dir}/${type}s`;
   const out: DraftFile[] = [];
   for (const f of await repo.readTree(dir, 0)) {
     const id = f.path.slice(dir.length + 1).replace(/\.md$/, "");
@@ -93,9 +97,14 @@ export async function readDraftPages(repo: Repo, config: AlasinConfig): Promise<
     // A large draft's text isn't in the tree answer: read it on its own (rare).
     const file = f.text !== null ? { content: f.text, sha: f.sha } : await repo.getFile(f.path);
     const info = file ? draftInfo(file.content) : null;
-    if (file && info) out.push({ id, path: f.path, sha: file.sha, text: file.content, info });
+    if (file && info) out.push({ id, type, path: f.path, sha: file.sha, text: file.content, info, pending: pendingOf(file.content) });
   }
   return out;
+}
+
+/** Every draft page that is a new page (not a pending change): one request. */
+export async function readDraftPages(repo: Repo, config: AlasinConfig): Promise<DraftFile[]> {
+  return (await readDrafts(repo, config, "page")).filter((d) => !d.pending);
 }
 
 /** The draft pages under the draft `id`, nested ones included, parents before their subpages. */
@@ -132,22 +141,29 @@ const refuse = (status: Refusal["status"], error: string, message: string): Refu
  * it), or why it can't be done. Copies the images of the drafts published to
  * MEDIA; nothing in the repository changes until the caller commits.
  */
-export async function planPublish(c: Context<AppEnv>, repo: Repo, root: RootDraft, opts: { tree: boolean }): Promise<PublishPlan | Response> {
+export async function planPublish(c: Context<AppEnv>, repo: Repo, root: RootDraft, opts: PlanOptions): Promise<PublishPlan | Response> {
   const result = await plan(c, repo, root, opts);
   if (result instanceof Response || "changes" in result) return result;
   return c.json({ error: result.error, message: result.message }, result.status);
 }
 
-async function plan(c: Context<AppEnv>, repo: Repo, root: RootDraft, opts: { tree: boolean }): Promise<PublishPlan | Refusal | Response> {
+/** `pages`: the draft pages (readDraftPages), when the caller has read them already. */
+export interface PlanOptions {
+  tree: boolean;
+  pages?: DraftFile[];
+}
+
+async function plan(c: Context<AppEnv>, repo: Repo, root: RootDraft, opts: PlanOptions): Promise<PublishPlan | Refusal | Response> {
   const config = c.get("config");
   const pagesDir = config.site.pages_dir;
   const info = draftInfo(root.text);
   if (!info) return refuse(422, "invalid", "The draft's front matter can't be read.");
   if (!info.title) return refuse(422, "no_title", "Give the draft a title before publishing.");
+  if (pendingOf(root.text)) return refuse(422, "invalid", "These are changes to a published post or page: publish them from there.");
   const isPage = root.type === "page";
 
   // Draft pages: the root's parent, if a draft, and the drafts under the root.
-  const pages = isPage ? await readDraftPages(repo, config) : [];
+  const pages = isPage ? (opts.pages ?? (await readDraftPages(repo, config))) : [];
   if (isPage && info.parentDraft) {
     return pages.some((p) => p.id === info.parentDraft)
       ? refuse(409, "parent_is_draft", "The page this goes under isn't published yet. Publish that page, with the pages under it.")

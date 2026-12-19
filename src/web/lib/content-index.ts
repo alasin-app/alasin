@@ -15,11 +15,12 @@
 
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import { ATTACHMENT, FILE_EXTENSION_PATTERN } from "../../shared/file-types";
-import { DRAFT_PARENT } from "../../shared/publish";
+import { DRAFT_OF, DRAFT_PARENT, DRAFT_READY } from "../../shared/publish";
 import type { SiteSettings } from "./site-types";
 
 export type ItemKind = "post" | "page";
-export type ItemState = "published" | "draft" | "archived" | "bin";
+/** `pending`: a change to a published post or page, saved but not published (a draft with `draftOf`). */
+export type ItemState = "published" | "draft" | "pending" | "archived" | "bin";
 
 export interface ContentItem {
   /** Repository path of the file. */
@@ -46,12 +47,16 @@ export interface ContentItem {
   draftId?: string;
   /** A draft page's parent folder (`draftParent`), if it is to go under a page. */
   draftParent?: string;
+  /** A pending change: the published file it changes (`draftOf`). */
+  draftOf?: string;
+  /** A draft marked ready to publish (`draftReady`). */
+  draftReady?: boolean;
   /** The text without front matter, Markdown, shortcodes and HTML, for searching. */
   text: string;
 }
 
 /** Changes when the index gains fields, so older kept copies are read again. */
-export const INDEX_VERSION = 8;
+export const INDEX_VERSION = 9;
 
 export interface ContentIndex {
   version?: number;
@@ -168,13 +173,14 @@ function item(path: string, sha: string, text: string, site: IndexSettings, bin:
   const fallback = name === "index" ? origin.split("/").slice(-2, -1)[0]! : name;
   const draftId = fields.get("draftId");
   const draftParent = str(fields.get(DRAFT_PARENT)).trim().replace(/^\/+|\/+$/g, "");
+  const draftOf = what.state === "draft" ? str(fields.get(DRAFT_OF)).trim() : "";
   const authorId = str(fields.get(site.authorIdField)).trim();
   return {
     path,
     sha,
     kind: what.kind,
-    state: bin ? "bin" : what.state,
-    ...(bin ? { origin: { path: origin, state: what.state } } : {}),
+    state: bin ? "bin" : draftOf ? "pending" : what.state,
+    ...(bin ? { origin: { path: origin, state: draftOf ? "pending" : what.state } } : {}),
     title: str(fields.get("title")).trim() || fallback,
     date,
     time: Date.parse(date),
@@ -185,8 +191,15 @@ function item(path: string, sha: string, text: string, site: IndexSettings, bin:
     ...(authorId ? { authorId } : {}),
     ...(typeof draftId === "string" ? { draftId } : {}),
     ...(draftParent && what.kind === "page" ? { draftParent } : {}),
+    ...(draftOf ? { draftOf } : {}),
+    ...(fields.get(DRAFT_READY) === true ? { draftReady: true } : {}),
     text: plainText(split ? split.body : text),
   };
+}
+
+/** The published files that have a pending change (saved, not published). */
+export function pendingPaths(items: ContentItem[]): Set<string> {
+  return new Set(items.flatMap((i) => (i.state === "pending" && i.draftOf ? [i.draftOf] : [])));
 }
 
 /** The index from the body of GET /api/content. */
