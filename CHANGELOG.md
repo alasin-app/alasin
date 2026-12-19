@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.17.0](https://github.com/alasin-app/alasin/compare/v1.16.0...v1.17.0) (2026-12-19)
+
+
+### Features
+
+* page trees as drafts, published in one go ([#529](https://github.com/alasin-app/alasin/issues/529)) ([01ab76c](https://github.com/alasin-app/alasin/commit/01ab76c5cf33c4e4797d48a90ff31e9459a7ed54))
+* save without publishing, then publish all saved changes in one go ([#531](https://github.com/alasin-app/alasin/issues/531)) ([ff39c3e](https://github.com/alasin-app/alasin/commit/ff39c3ed7b711f6ba5b481a15a166f374e83ea40)), closes [#527](https://github.com/alasin-app/alasin/issues/527)
+* **web:** New post and New page buttons in the Posts and Pages lists ([#528](https://github.com/alasin-app/alasin/issues/528)) ([d87b5fd](https://github.com/alasin-app/alasin/commit/d87b5fdc8696a1dc11b7ed8a2b76ccfa3a8aade8)), closes [#467](https://github.com/alasin-app/alasin/issues/467)
+
+
+### Bug Fixes
+
+* refuse to republish a page whose parent page is gone, offer it as a draft ([#532](https://github.com/alasin-app/alasin/issues/532)) ([fc56d4d](https://github.com/alasin-app/alasin/commit/fc56d4da0a4725aec455e7b376dd4e18163c52ce)), closes [#515](https://github.com/alasin-app/alasin/issues/515)
+
 ## [1.16.0](https://github.com/alasin-app/alasin/compare/v1.15.0...v1.16.0) (2026-12-19)
 
 
