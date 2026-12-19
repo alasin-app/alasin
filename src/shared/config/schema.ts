@@ -323,13 +323,6 @@ const categories = z
   .strict()
   .describe("Categories. With `term-pages`, they can be added and deleted in the app.");
 
-const preview = z
-  .object({
-    css_url: httpsOrLocalUrl.optional().describe("Stylesheet of the site's theme used in the preview. Its origin is allowed by the CSP."),
-  })
-  .strict()
-  .describe("Preview styling.");
-
 const ui = z
   .object({
     name: z.string().min(1).max(40).default("Alasin").describe("App name shown to users."),
@@ -382,7 +375,6 @@ export const configSchema = z
     files: files.prefault({}),
     editor: editor.prefault({}),
     categories: categories.prefault({}),
-    preview: preview.prefault({}),
     ui: ui.prefault({}),
     security: security.prefault({}),
   })
@@ -455,8 +447,19 @@ export function formatIssues(error: z.ZodError): string[] {
  * Validates a parsed configuration. `source` names the file in error messages.
  * Throws ConfigError listing every problem.
  */
+/**
+ * Tables that were removed but are still accepted, and ignored, so that an
+ * alasin.toml written for an older version loads until `npm run setup`
+ * removes them (scripts/lib/migrate.ts). `[preview]`: its css_url was never used.
+ */
+const IGNORED_TABLES = ["preview"];
+
 export function parseConfig(input: unknown, source = "alasin.toml"): AlasinConfig {
-  const result = configSchema.safeParse(input);
+  const current =
+    typeof input === "object" && input !== null && !Array.isArray(input)
+      ? Object.fromEntries(Object.entries(input).filter(([k]) => !IGNORED_TABLES.includes(k)))
+      : input;
+  const result = configSchema.safeParse(current);
   if (!result.success) {
     const issues = formatIssues(result.error);
     throw new ConfigError(

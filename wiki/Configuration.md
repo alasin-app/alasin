@@ -138,14 +138,6 @@ Categories. With `term-pages`, they can be added and deleted in the app.
 | `parent_field` | string | `"parent"` | `"parent"` | Field naming a category's parent category (by slug), in its term page's front matter or its data file entry. Categories without it are top-level. |
 | `url_pattern` | string | — | — | If set, new, renamed and moved categories get a `url` field following this pattern (a changed address keeps the old one in `aliases`), e.g. `/category/{path}/`. Placeholders: `{slug}`, `{path}` (the slugs from the top-level category down to this one, joined with /). Leave unset if the site's permalinks are enough. |
 
-### `[preview]`
-
-Preview styling.
-
-| Option | Type | Default | Example | Description |
-| --- | --- | --- | --- | --- |
-| `css_url` | string (URL) | — | — | Stylesheet of the site's theme used in the preview. Its origin is allowed by the CSP. |
-
 ### `[ui]`
 
 What users see.

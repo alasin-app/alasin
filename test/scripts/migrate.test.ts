@@ -118,7 +118,7 @@ describe("adding sections new in alasin.example.toml", () => {
   });
 
   it("never changes what the configuration means: every optional section's example values are its defaults", () => {
-    const optional = ["drafts", "archive", "bin", "images", "editor", "categories", "preview", "ui", "security"];
+    const optional = ["drafts", "archive", "bin", "images", "editor", "categories", "ui", "security"];
     const old = without(optional);
     const { text, changes } = migrateAlasinToml(old, currentExample);
     expect(changes).toHaveLength(optional.length);
@@ -157,6 +157,29 @@ allow = [
     ]);
     expect(text).toBe(`${head}${tail.trimEnd()}\n\n[env.dev.app]\nurl = "https://dev.example.com"\n`);
     expect(() => parse(text)).not.toThrow();
+  });
+});
+
+describe("removed [preview]", () => {
+  it("removes [preview] and [env.*.preview] with their comments, and the file loads again", () => {
+    const head = currentExample.slice(0, currentExample.indexOf("# -----------------------------------------------------------------------------\n# [ui]"));
+    const tail = currentExample.slice(head.length);
+    const previewBlock = `# -----------------------------------------------------------------------------
+# [preview] - preview styling.
+# -----------------------------------------------------------------------------
+[preview]
+
+# Stylesheet of the site's theme, used to style the preview. Its origin is
+# allowed by the Content-Security-Policy. Type: string (URL). Optional.
+css_url = "https://www.example.com/css/main.css"
+
+
+`;
+    const old = `${head}${previewBlock}${tail.trimEnd()}\n\n[env.dev.preview]\ncss_url = "https://dev.example.com/css/main.css"\n\n[env.dev.app]\nurl = "https://dev.example.com"\n`;
+    const { text, changes } = migrateAlasinToml(old);
+    expect(changes).toEqual(["[preview]: removed (its css_url was never used)", "[env.dev.preview]: removed (its css_url was never used)"]);
+    expect(text).toBe(`${head}${tail.trimEnd()}\n\n[env.dev.app]\nurl = "https://dev.example.com"\n`);
+    expect(() => parseConfig(selectEnvironment(parse(text) as Record<string, unknown>, "dev"))).not.toThrow();
   });
 });
 

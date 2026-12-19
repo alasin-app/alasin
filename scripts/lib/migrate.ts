@@ -160,13 +160,16 @@ function addMissingSections(lines: string[], example: string, changes: string[])
   }
 }
 
-// [users] was removed: who can log in follows the site repository's
-// collaborators on GitHub. The whole table goes, with its banner comment
-// (also [env.<name>.users]).
-function removeUsers(lines: string[], changes: string[]): void {
+/**
+ * Removes a table whose option or section was removed, with its banner
+ * comment and the blank lines where it was (also `[env.<name>.<table>]`).
+ * `table` matches the table's name without the `env.<name>.` part.
+ */
+function removeTable(lines: string[], changes: string[], table: RegExp, why: string): void {
   for (let h = 0; h < lines.length; h++) {
     const m = HEADER.exec(lines[h]!);
-    if (!m || !/^(env\.[^.]+\.)?users(\.allow)?$/.test(m[1]!.trim())) continue;
+    const env = m && /^(env\.[^.]+\.)?(.+)$/.exec(m[1]!.trim());
+    if (!env || !table.test(env[2]!)) continue;
     let end = h + 1;
     while (end < lines.length && !HEADER.test(lines[end]!)) end++;
     // The comments above the next table belong to it.
@@ -182,10 +185,21 @@ function removeUsers(lines: string[], changes: string[]): void {
     while (b < lines.length && lines[b]!.trim() === "") b++;
     const want = BANNER.test(lines[b] ?? "") ? 2 : 1;
     if (b - a > want) lines.splice(a + want, b - a - want);
-    const table = m[1]!.trim().replace(/\.allow$/, "");
-    if (!changes.some((c) => c.startsWith(`[${table}]`))) changes.push(`[${table}]: removed (who can log in now follows write access to the site repository)`);
+    const name = `${env[1] ?? ""}${env[2]!.split(".")[0]}`;
+    if (!changes.some((c) => c.startsWith(`[${name}]`))) changes.push(`[${name}]: removed (${why})`);
     h = start - 1;
   }
+}
+
+// [users] was removed: who can log in follows the site repository's
+// collaborators on GitHub.
+function removeUsers(lines: string[], changes: string[]): void {
+  removeTable(lines, changes, /^users(\.allow)?$/, "who can log in now follows write access to the site repository");
+}
+
+// [preview] was removed: its css_url was never applied (#516; a theme-styled preview won't be done, #157).
+function removePreview(lines: string[], changes: string[]): void {
+  removeTable(lines, changes, /^preview$/, "its css_url was never used");
 }
 
 /** A section's banner line: dashes (box-drawing lines in files from before 1.0.0-pre.5). */
@@ -334,6 +348,7 @@ export function migrateAlasinToml(text: string, example?: string): Migration {
   migrateDrafts(lines, changes);
   migrateTimezone(lines, changes);
   removeUsers(lines, changes);
+  removePreview(lines, changes);
   const plain = plainComments(lines.join("\n")).split("\n");
   if (plain.some((l, i) => l !== lines[i])) {
     lines.splice(0, lines.length, ...plain);
