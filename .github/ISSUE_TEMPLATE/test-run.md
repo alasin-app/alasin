@@ -158,6 +158,17 @@ Before starting, save a listing of the public media bucket (`npx wrangler r2 obj
 - [ ] **G.7 Text follows the photo**: Give a gallery photo a text, then move it (‹ › or drag): the text moves with it
 - [ ] **G.8 Someone else editing**: While another person holds the edit lock, texts show but can't be tapped, *Add text* and the **+** buttons are hidden
 
+## Tables
+
+- [ ] **T.1 Shown as a table**: A post with a Markdown table (`| a | b |` rows and a `|---|---|` line) shows it in rich mode as a grid: header row, the column alignments (`:--`, `:-:`, `--:`), bold, italic, code and links in the cells; HTML in a cell shows as text (except `<br>`). On a phone a wide table scrolls sideways. Markdown mode shows the raw table
+- [ ] **T.2 Edit a cell**: Tap a cell → change its text → *Done*: in Markdown mode only that cell changed, the spaces in the rest of the table as they were; a `|` typed in a cell is written as `\|` and shows as `|`
+- [ ] **T.3 Next cell**: In the cell sheet, *Next cell* (or Enter on the keyboard) saves and goes on to the next cell, row by row; after the last cell the sheet closes
+- [ ] **T.4 Rows**: In the cell sheet, *Add above*, *Add below*, *Move up*, *Move down* and *Delete row* do that to the cell's row and the table updates; the header row can't be moved or deleted
+- [ ] **T.5 Columns and alignment**: *Add left*, *Add right* and *Delete column* change every row (the last column can't be deleted); *Alignment* sets the column's alignment, shown in the grid and on the site
+- [ ] **T.6 Insert a table**: The toolbar's table button inserts an empty table (a header and one row, two columns) at the cursor as a block of its own, and opens its first cell to type in; after publishing, the site shows it as a table
+- [ ] **T.7 Delete a table**: *Delete table* removes the whole table and the blank line after it
+- [ ] **T.8 Someone else editing**: While another person holds the edit lock, tables show but tapping a cell does nothing
+
 ## Authors
 
 Posts have `author_id` (the GitHub login) and `author` (the name).

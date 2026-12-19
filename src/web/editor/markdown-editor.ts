@@ -6,8 +6,9 @@
 // rich-text editor: headings, bold, italic and links formatted with their
 // markers hidden (except where the cursor is), bullets for list markers, a bar
 // for quotes, ↵ for line breaks, images inline with their text, galleries as
-// cards that can be reordered and added to, and other shortcodes as protected
-// blocks. "markdown" mode shows the plain text.
+// cards that can be reordered and added to, tables as grids whose cells are
+// edited one at a time, and other shortcodes as protected blocks. "markdown"
+// mode shows the plain text.
 
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { defineLanguageFacet, Language, LanguageSupport, syntaxTree } from "@codemirror/language";
@@ -37,8 +38,31 @@ import {
   shortcodeSrc,
   standaloneImage,
 } from "./blocks";
+import {
+  cellInfo,
+  cellRuns,
+  cellText,
+  findTables,
+  newTableText,
+  nextCell,
+  setCellAt,
+  type TableAction,
+  tableActionAt,
+  tableAt,
+  type TableBlock,
+  type TableCellInfo,
+  type TableTarget,
+} from "./tables";
 
 export type { ImageTarget } from "./blocks";
+export type { TableAction, TableCellInfo, TableTarget } from "./tables";
+
+/** A table cell to edit: where it is, its text, and what the cell sheet shows about it. */
+export interface TableCellState {
+  target: TableTarget;
+  text: string;
+  info: TableCellInfo;
+}
 
 export interface EditorOptions {
   /** Start read-only. */
@@ -63,6 +87,8 @@ export interface EditorOptions {
     makeGallery: string;
     imageText: string;
     addText: string;
+    table: string;
+    editCell: string;
   };
   /** Image address to show for a Markdown image URL (e.g. /img/… → media domain). */
   resolveImage: (url: string) => string;
@@ -73,11 +99,14 @@ export interface EditorOptions {
   onAddPhotos?: (target: ImageTarget) => void;
   /** A picture's text tapped: the text to edit (see MarkdownEditor.setImageTitle). */
   onImageText?: (target: ImageTarget, title: string) => void;
+  /** A table cell tapped: the cell to edit (see MarkdownEditor.setTableCell and tableAction). */
+  onTableCell?: (cell: TableCellState) => void;
 }
 
 /** What the widgets need besides the options: targets that follow the text as it changes. */
 interface WidgetOptions extends EditorOptions {
   track: (pos: number, index: number | null) => ImageTarget;
+  trackCell: (pos: number, row: number, col: number) => TableTarget;
 }
 
 /** An image still uploading has no picture to show yet. */
@@ -216,8 +245,8 @@ export function setHeading(view: EditorView, level: number) {
   view.focus();
 }
 
-/** Inserts text at the cursor (or the end), as its own block separated by blank lines. */
-export function insertBlock(view: EditorView, text: string, at?: number) {
+/** Inserts text at the cursor (or the end), as its own block separated by blank lines. Returns where the text starts. */
+export function insertBlock(view: EditorView, text: string, at?: number): number {
   const doc = view.state.doc;
   const pos = Math.min(at ?? view.state.selection.main.head, doc.length);
   const before = doc.sliceString(0, pos);
@@ -226,6 +255,7 @@ export function insertBlock(view: EditorView, text: string, at?: number) {
   const trail = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
   const insert = lead + text + trail;
   view.dispatch({ changes: { from: pos, insert }, selection: EditorSelection.cursor(pos + insert.length), scrollIntoView: true, userEvent: "input" });
+  return pos + lead.length;
 }
 
 // ---------- Widgets ----------
@@ -454,6 +484,79 @@ class GalleryWidget extends WidgetType {
   }
 }
 
+/** A cell's text with its formatting, built as elements and text nodes only (never as HTML). */
+function cellContent(raw: string): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  const tags = { strong: "strong", em: "em", code: "code", strike: "s", link: "span" } as const;
+  for (const run of cellRuns(raw)) {
+    if ("br" in run) {
+      frag.appendChild(document.createElement("br"));
+      continue;
+    }
+    let node: Node = document.createTextNode(run.text);
+    for (const mark of [...run.marks].reverse()) {
+      const el = document.createElement(tags[mark]);
+      if (mark === "link") el.className = "cm-md-link";
+      el.appendChild(node);
+      node = el;
+    }
+    frag.appendChild(node);
+  }
+  return frag;
+}
+
+class TableWidget extends WidgetType {
+  constructor(
+    readonly table: TableBlock,
+    /** The table's Markdown, to tell when it has changed. */
+    readonly text: string,
+    readonly opts: WidgetOptions,
+  ) {
+    super();
+  }
+  override eq(o: TableWidget) {
+    return o.table.from === this.table.from && o.text === this.text;
+  }
+  toDOM() {
+    const { labels } = this.opts;
+    const t = this.table;
+    const wrap = document.createElement("div");
+    wrap.className = "cm-md-table";
+    const head = document.createElement("div");
+    head.className = "cm-md-table-head";
+    head.textContent = `${labels.table} · ${t.cols} × ${t.rows.length + 1}`;
+    const scroll = document.createElement("div");
+    scroll.className = "cm-md-table-scroll";
+    const table = document.createElement("table");
+    const section = (tag: "thead" | "tbody", from: number, to: number) => {
+      const s = document.createElement(tag);
+      for (let row = from; row < to; row++) {
+        const tr = document.createElement("tr");
+        for (let col = 0; col < t.cols; col++) {
+          const cell = document.createElement(row === 0 ? "th" : "td");
+          if (t.aligns[col]) cell.style.textAlign = t.aligns[col]!;
+          const raw = (row === 0 ? t.header : t.rows[row - 1]!).cells[col]?.text ?? "";
+          const b = widgetButton("", labels.editCell, () => this.opts.onTableCell?.({ target: this.opts.trackCell(t.from, row, col), text: cellText(t, row, col), info: cellInfo(t, row, col) }), "cm-md-cell");
+          b.appendChild(cellContent(raw));
+          // Read out as the cell's text, as for a picture's text.
+          if (b.textContent) b.setAttribute("aria-label", `${labels.editCell}: ${b.textContent}`);
+          cell.appendChild(b);
+          tr.appendChild(cell);
+        }
+        s.appendChild(tr);
+      }
+      return s;
+    };
+    table.append(section("thead", 0, 1), section("tbody", 1, t.rows.length + 1));
+    scroll.appendChild(table);
+    wrap.append(head, scroll);
+    return wrap;
+  }
+  override ignoreEvent() {
+    return true;
+  }
+}
+
 // ---------- Live formatting ----------
 
 /** Block widgets (galleries, shortcodes, standalone images) come from a state field. */
@@ -465,6 +568,10 @@ function blockDecorations(opts: WidgetOptions) {
     const inGallery = (pos: number) => galleries.some((g) => pos >= g.from && pos <= g.to);
     for (const g of galleries) {
       ranges.push({ from: g.from, to: g.to, deco: Decoration.replace({ widget: new GalleryWidget(g, opts), block: true }) });
+    }
+    for (const t of findTables(text)) {
+      if (inGallery(t.from)) continue;
+      ranges.push({ from: t.from, to: t.to, deco: Decoration.replace({ widget: new TableWidget(t, text.slice(t.from, t.to), opts), block: true }) });
     }
     for (const s of findShortcodes(text, opts.gallery)) {
       if (inGallery(s.from)) continue;
@@ -641,6 +748,14 @@ export interface MarkdownEditor {
   addImages: (target: ImageTarget, images: string[]) => boolean;
   /** Sets the text of the picture that was tapped (nothing if it's no longer there). */
   setImageTitle: (target: ImageTarget, title: string) => void;
+  /** Inserts a new table (a header and one row) at the cursor: its first cell, to edit. */
+  insertTable: () => TableCellState | null;
+  /** Sets the text of the table cell that was tapped. False if it's no longer there. */
+  setTableCell: (target: TableTarget, text: string) => boolean;
+  /** Adds, moves or removes a row or column, sets a column's alignment or removes the table: the cell to go on editing, or null. */
+  tableAction: (target: TableTarget, action: TableAction) => TableCellState | null;
+  /** The cell after the tapped one, row by row, or null after the last. */
+  nextTableCell: (target: TableTarget) => TableCellState | null;
   destroy: () => void;
 }
 
@@ -652,14 +767,19 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
   let rich = opts.rich;
   // Targets handed out to the app follow the text while a sheet is open
   // (uploads finishing elsewhere in the text move them). Only the latest few matter.
-  let targets: ImageTarget[] = [];
+  let targets: { pos: number }[] = [];
+  const keep = <T extends { pos: number }>(target: T): T => {
+    targets = [...targets.slice(-3), target];
+    return target;
+  };
   const wopts: WidgetOptions = {
     ...opts,
-    track: (pos, index) => {
-      const target = { pos, index };
-      targets = [...targets.slice(-3), target];
-      return target;
-    },
+    track: (pos, index) => keep({ pos, index }),
+    trackCell: (pos, row, col) => keep({ pos, row, col }),
+  };
+  const cell = (pos: number, row: number, col: number): TableCellState | null => {
+    const table = tableAt(view.state.doc.toString(), pos);
+    return table ? { target: wopts.trackCell(table.from, row, col), text: cellText(table, row, col), info: cellInfo(table, row, col) } : null;
   };
   const apply = (change: { from: number; to: number; insert: string } | null) => {
     if (!change) return false;
@@ -732,6 +852,23 @@ export function createMarkdownEditor(opts: EditorOptions): MarkdownEditor {
     insertBlock: (text) => insertBlock(view, text),
     addImages: (target, images) => apply(addImagesAt(view.state.doc.toString(), opts.gallery, target.pos, images)),
     setImageTitle: (target, title) => void apply(setImageTitleAt(view.state.doc.toString(), opts.gallery, target, title)),
+    insertTable: () => cell(insertBlock(view, newTableText()), 0, 0),
+    setTableCell: (target, text) => {
+      if (!tableAt(view.state.doc.toString(), target.pos)) return false;
+      apply(setCellAt(view.state.doc.toString(), target, text));
+      return true;
+    },
+    tableAction(target, action) {
+      const edit = tableActionAt(view.state.doc.toString(), target, action);
+      if (!edit) return null;
+      apply(edit.change);
+      return edit.next ? cell(target.pos, edit.next.row, edit.next.col) : null;
+    },
+    nextTableCell(target) {
+      const table = tableAt(view.state.doc.toString(), target.pos);
+      const next = table && nextCell(table, target);
+      return next ? cell(target.pos, next.row, next.col) : null;
+    },
     destroy() {
       view.destroy();
     },
