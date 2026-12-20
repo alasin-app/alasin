@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# TEMPORARY (#572): signs a tag with gitsign (offline Rekor mode) in one step and verifies it in another with no GITSIGN_* settings, as deploy.yml and operators do. Never pushes the tag. Removed before merging.
+name: gitsign test
+
+on:
+  push:
+    branches: [feat/572-signed-tags]
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/gitsign-test.yml@${{ github.ref }}
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-gitsign
+      - name: Sign
+        env:
+          GITSIGN_TOKEN_PROVIDER: github-actions
+          GITSIGN_REKOR_MODE: offline
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -s -m v0.0.0-test v0.0.0-test HEAD
+          git cat-file tag v0.0.0-test > "$RUNNER_TEMP/tag.txt"
+      - name: Verify without GITSIGN settings
+        run: |
+          env | grep -E '^(GITSIGN|SIGSTORE)_' || echo "no GITSIGN_/SIGSTORE_ variables"
+          gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" v0.0.0-test
+      - name: Verify in a fresh clone, as an operator would
+        run: |
+          git clone -q --no-checkout "file://$GITHUB_WORKSPACE" "$RUNNER_TEMP/fresh"
+          cd "$RUNNER_TEMP/fresh"
+          git fetch -q origin "refs/tags/v0.0.0-test:refs/tags/v0.0.0-test"
+          git config --unset-all gpg.format || true
+          HOME="$RUNNER_TEMP/emptyhome" gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" v0.0.0-test
