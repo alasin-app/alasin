@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# TEMPORARY (#572): signs a tag with gitsign in Actions and verifies it. Never pushes the tag. Removed before merging.
+name: gitsign test
+
+on:
+  push:
+    branches: [feat/572-signed-tags]
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-gitsign
+      - env:
+          GITSIGN_TOKEN_PROVIDER: github-actions
+          GITSIGN_REKOR_MODE: offline
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/gitsign-test.yml@${{ github.ref }}
+          WRONG: https://github.com/${{ github.repository }}/.github/workflows/release-please.yml@refs/heads/main
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          gitsign version
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -s -m v0.0.0-test v0.0.0-test HEAD
+          git cat-file -p v0.0.0-test | head -8
+          [ "$(git cat-file -t v0.0.0-test)" = tag ]
+          gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" v0.0.0-test
+          if gitsign verify-tag --certificate-identity="$WRONG" --certificate-oidc-issuer="$ISSUER" v0.0.0-test; then
+            echo "::error::verified against the wrong identity"; exit 1
+          fi
+          git tag -a -m unsigned v0.0.1-test HEAD
+          if gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" v0.0.1-test; then
+            echo "::error::an unsigned tag verified"; exit 1
+          fi
+          echo "All gitsign checks passed."

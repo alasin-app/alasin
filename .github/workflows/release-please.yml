@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 # After each merge to main, release-please opens or updates a release PR
-# (version bump in package.json + CHANGELOG.md). Merging that PR creates the
-# tag vX.Y.Z and the GitHub Release, and then the release is deployed to
-# production (deploy.yml, when ALASIN_DEPLOY allows it).
+# (version bump in package.json + CHANGELOG.md). Merging that PR creates a
+# draft GitHub Release (release-please-config.json: "draft"), which makes no
+# tag. The tag job then signs the tag vX.Y.Z with gitsign (Sigstore, keyless:
+# the signature names this workflow on main), pushes it and publishes the
+# release, and then the release is deployed to production (deploy.yml, when
+# ALASIN_DEPLOY allows it). If signing fails, the release stays a draft and
+# nothing is deployed: re-run the failed jobs.
 #
 # What's New: while a release PR is open, its version's section of
 # wiki/What's-New.md is written on it from the merged pull requests' "What's
@@ -31,6 +35,8 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+      release_id: ${{ steps.release.outputs.id }}
     steps:
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
@@ -39,9 +45,59 @@ jobs:
           manifest-file: .release-please-manifest.json
           target-branch: main
 
+  tag:
+    name: signed tag
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag, publish the release
+      id-token: write # gitsign's signing certificate, issued to this workflow
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      SHA: ${{ needs.release-please.outputs.sha }}
+      # Operators verify against this identity (wiki/Updating.md); moving or
+      # renaming this workflow changes it.
+      IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-please.yml@refs/heads/main
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.sha }}
+      - uses: ./.github/actions/setup-gitsign
+      - name: Sign and push the tag
+        env:
+          GITSIGN_TOKEN_PROVIDER: github-actions
+          GITSIGN_REKOR_MODE: offline
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unexpected tag or commit from release-please: $TAG $SHA"
+            exit 1
+          fi
+          # A re-run after the tag was pushed: check that tag instead of making another.
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -s -m "$TAG" "$TAG" "$SHA"
+          fi
+          gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" "$TAG"
+          if [ "$(git rev-parse "$TAG^{commit}")" != "$SHA" ]; then
+            echo "::error::$TAG doesn't point at the release commit $SHA."
+            exit 1
+          fi
+          git push origin "refs/tags/$TAG"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.release-please.outputs.release_id }}
+        # By id: a draft release can't be looked up by its tag.
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -F draft=false -f make_latest=true --silent
+
   deploy:
     name: deploy
-    needs: release-please
+    needs: [release-please, tag]
     if: needs.release-please.outputs.release_created == 'true' && (vars.ALASIN_DEPLOY == 'true' || vars.ALASIN_DEPLOY == 'production')
     permissions:
       contents: read
@@ -94,7 +150,7 @@ jobs:
 
   wiki:
     name: wiki
-    needs: release-please
+    needs: [release-please, tag]
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     permissions:
