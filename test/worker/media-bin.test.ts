@@ -67,6 +67,21 @@ describe("the Bin for images", () => {
     expect(await env.MEDIA.head("2026/10/16/b-960.webp")).not.toBeNull();
   });
 
+  it("serves what is in the Bin as the type its name says, never the type stored with it (#545)", async () => {
+    await env.DRAFTS.put("media-bin/2026/10/16/odd.jpg", "<script>alert(1)</script>", { httpMetadata: { contentType: "text/html" } });
+    const res = await call("/api/media-bin/file?key=2026/10/16/odd.jpg", { cookie });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    await env.DRAFTS.put("media-bin/files/2026/10/odd.pdf", "%PDF-1.7", { httpMetadata: { contentType: "text/html" } });
+    const pdf = await call("/api/media-bin/file?key=files/2026/10/odd.pdf", { cookie });
+    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
+    // A sandbox would keep browsers from showing it.
+    expect(pdf.headers.get("Content-Security-Policy")).not.toContain("sandbox");
+  });
+
   it("deletes permanently only inside the Bin", async () => {
     await post("delete", { keys: ["2026/10/16/b.jpg"] });
     expect(await (await post("purge", { keys: ["2026/10/16/b.jpg", "2026/10/16/beach.jpg"] })).json()).toEqual({ removed: 1 });
