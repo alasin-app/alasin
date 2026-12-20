@@ -26,7 +26,7 @@ Running the app locally, a test environment and the code's layout: see [Developm
 - Promote `dev` to `main` with a PR merged as a **merge commit, not a squash**, so every conventional commit reaches `main` and the changelog.
 - **Hotfixes:** a `fix/…` branch from `main`, PR into `main`, release, then merge `main` back into `dev`.
 - After each release, merge `main` back into `dev`.
-- **`dev` and `main` change only through pull requests**, enforced by the repository's rulesets: no direct pushes, force pushes or deleting them. Into `dev`, the checks `check`, `skeleton`, `codeql` and `pr-title` must pass. `main` requires no checks, because the release PR gets none (release-please opens it with the workflow token, which starts no workflows); the PR from `dev` and hotfix PRs still run them. No approval is needed. Admins can merge a pull request without waiting for its checks, but can't push directly either.
+- **`dev` and `main` change only through pull requests**, enforced by the repository's rulesets: no direct pushes, force pushes or deleting them. Into `dev`, the checks `check`, `skeleton`, `codeql` and `pr-title` must pass. `main` requires no checks, because the release PR gets none (release-please opens it with the workflow token, which starts no workflows); the PR from `dev` and hotfix PRs still run them. No approval is needed. Admins can merge a pull request without waiting for its checks, but can't push directly either. Release tags (`v*`) can be created but never moved or deleted, by anyone (a tag ruleset with no bypass).
 
 ## Pull request titles
 
