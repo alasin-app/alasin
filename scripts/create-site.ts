@@ -767,11 +767,19 @@ async function main() {
   const alasinPending = plan.some(
     (p) => (p.slot === "alasin:production" || p.slot === "alasin:dev") && state.created.includes(`pending:${p.key}`) && !state.created.includes(p.key),
   );
-  if (!todo && !samplePending && !alasinPending) {
+  // A site connected before its builds skipped the drafts, archive and Bin folders, or whose folders were renamed since (#530).
+  const worker = plan.find((p) => p.slot === "site-worker");
+  const pathsPending = !!worker && state.created.includes(`builds:${worker.name}`) && !samePaths(state.buildPathExcludes, sitePathExcludes(state));
+  if (!todo && !samplePending && !alasinPending && !pathsPending) {
     info("Nothing new to create.");
     return;
   }
-  const what = [todo ? `the new items (${todo})` : "", samplePending ? `the ${sampleTarget(state).site}'s sample content` : "", alasinPending ? "the unfinished Alasin deployment" : ""]
+  const what = [
+    todo ? `the new items (${todo})` : "",
+    samplePending ? `the ${sampleTarget(state).site}'s sample content` : "",
+    alasinPending ? "the unfinished Alasin deployment" : "",
+    pathsPending ? "the site's build watch paths" : "",
+  ]
     .filter(Boolean)
     .join(" and ");
   if (!args.yes && !(await confirm(`Create ${what} now?`, false))) {
