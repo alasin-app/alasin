@@ -13,10 +13,11 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { baseNameFromUpload, uniqueBaseName } from "../../shared/image-names";
-import { FILE_EXTENSION_PATTERN, FILE_EXTENSIONS, isFileExtension, sniffFileType } from "../../shared/file-types";
+import { FILE_EXTENSION_PATTERN, FILE_EXTENSIONS, sniffFileType } from "../../shared/file-types";
 import { hasGpsLocation, sniffImageType, type ImageType } from "../../shared/image-files";
 import { isUlid } from "../../shared/ulid";
 import { inlineDisposition } from "../lib/publish-media";
+import { storedFileResponse } from "../lib/stored-file";
 import type { AppEnv } from "../app";
 
 const EXTENSIONS: Record<ImageType, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
@@ -153,14 +154,5 @@ media.get("/:id/:file", async (c) => {
   if (!id || !FILE.test(file)) return c.json({ error: "not_found", message: "No such file." }, 404);
   const object = await c.var.drafts.get(`${id}/${file}`);
   if (!object) return c.json({ error: "not_found", message: "No such file." }, 404);
-  const ext = file.slice(file.lastIndexOf(".") + 1);
-  return new Response(object.body, {
-    headers: {
-      "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
-      "Content-Length": String(object.size),
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": isFileExtension(ext) ? inlineDisposition(file) : "inline",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return storedFileResponse(object, file) ?? c.json({ error: "not_found", message: "No such file." }, 404);
 });

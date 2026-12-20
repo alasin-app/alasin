@@ -14,7 +14,7 @@
 // No browser dependencies, so tests can import it.
 
 import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
-import { ATTACHMENT, FILE_EXTENSION_PATTERN } from "../../shared/file-types";
+import { type ContentEntry, markdownFiles, mediaKeysIn, mediaUsage as sharedUsage } from "../../shared/media-usage";
 import { DRAFT_OF, DRAFT_PARENT, DRAFT_READY } from "../../shared/publish";
 import type { SiteSettings } from "./site-types";
 
@@ -69,7 +69,7 @@ export interface ContentIndex {
   settings?: string;
 }
 
-type Entry = { name: string; type: string; object: { oid?: string; text?: string | null; isBinary?: boolean; entries?: Entry[] } | null };
+type Entry = ContentEntry;
 type Folders = SiteSettings["folders"];
 /** What reading the files needs to know about the site. */
 export type IndexSettings = Pick<SiteSettings, "folders" | "authorField" | "authorIdField" | "media">;
@@ -80,19 +80,6 @@ export const settingsKey = (site: IndexSettings): string => JSON.stringify([site
 /** Whether a stored index can be brought up to date, or must be read again. */
 export const reusable = (index: ContentIndex | undefined, site: IndexSettings): index is ContentIndex =>
   index?.version === INDEX_VERSION && index.settings === settingsKey(site);
-
-/** The files of a folder tree, with paths relative to it. */
-function files(entries: Entry[] | undefined, prefix = ""): { rel: string; sha: string; text: string }[] {
-  const out: { rel: string; sha: string; text: string }[] = [];
-  for (const e of entries ?? []) {
-    const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.object?.entries) out.push(...files(e.object.entries, rel));
-    else if (e.type === "blob" && e.name.endsWith(".md") && typeof e.object?.text === "string" && e.object.oid) {
-      out.push({ rel, sha: e.object.oid, text: e.object.text });
-    }
-  }
-  return out;
-}
 
 const under = (path: string, dir: string) => path.startsWith(`${dir}/`);
 
@@ -126,29 +113,8 @@ export function plainText(body: string): string {
 const str = (v: unknown) => (typeof v === "string" ? v : v instanceof Date ? v.toISOString() : v == null ? "" : String(v));
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v ? [v] : []);
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * The MEDIA keys a file refers to: anything after the content prefix or the
- * public URL that looks like an image or an attached file, wherever it is
- * (`![](…)`, `[…](…)`, `<a href>`, front matter, shortcodes).
- */
-export function imagesIn(text: string, site: Pick<SiteSettings, "media">): string[] {
-  const { contentPrefix, publicUrl } = site.media;
-  const starts = [...new Set([contentPrefix, publicUrl].filter(Boolean))].map(escape).join("|");
-  if (!starts) return [];
-  const keys = new Set<string>();
-  for (const m of text.matchAll(new RegExp(`(?:${starts})([^\\s"'()<>\\]]+?\\.(?:jpe?g|png|webp|gif|avif|${FILE_EXTENSION_PATTERN}))(?![A-Za-z0-9])`, "gi"))) {
-    let key = m[1]!;
-    try {
-      key = decodeURI(key);
-    } catch {
-      // Not valid percent-encoding: kept as written.
-    }
-    keys.add(key);
-  }
-  return [...keys];
-}
+/** The MEDIA keys a file refers to (see shared/media-usage.ts). */
+export const imagesIn = (text: string, site: Pick<SiteSettings, "media">): string[] => mediaKeysIn(text, site.media);
 
 /** The list entry for one file, or null if it isn't a post or page. */
 export function itemFromFile(path: string, sha: string, text: string, site: IndexSettings): ContentItem | null {
@@ -215,7 +181,7 @@ export function buildIndex(response: unknown, site: IndexSettings): ContentIndex
   for (const key of ["content", "posts", "pages", "drafts", "archive", "bin"] as const) {
     const dir = folders[key];
     if (!repo[key] || (key === "content" && !dir)) continue;
-    for (const f of files((repo[key] as { entries?: Entry[] } | null)?.entries)) {
+    for (const f of markdownFiles((repo[key] as { entries?: Entry[] } | null)?.entries)) {
       const path = `${dir}/${f.rel}`;
       if (seen.has(path)) continue;
       seen.add(path);
@@ -263,28 +229,9 @@ export function valueCounts(items: ContentItem[], pick: (i: ContentItem) => stri
   return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
 
-const stemOf = (key: string) => key.replace(/\.[A-Za-z0-9]+$/, "");
-
 /**
  * Whether an image or attached file is used by any post or page (any state, the Bin included,
  * since those can come back) or any other file of the content folder, such as
- * the home page. A reference to one of its size variants counts;
- * when unsure (a name that ends in a number), it counts as used.
+ * the home page (see shared/media-usage.ts).
  */
-export function mediaUsage(index: ContentIndex): (key: string) => boolean {
-  const stems = new Set<string>();
-  /** Attached files have no variants: only the key itself. */
-  const files = new Set<string>();
-  for (const keys of Object.values(index.media ?? {})) {
-    for (const key of keys) {
-      if (ATTACHMENT.test(key)) {
-        files.add(key);
-        continue;
-      }
-      const stem = stemOf(key);
-      stems.add(stem);
-      stems.add(stem.replace(/-\d{2,5}$/, ""));
-    }
-  }
-  return (key) => (ATTACHMENT.test(key) ? files.has(key) : stems.has(stemOf(key)));
-}
+export const mediaUsage = (index: ContentIndex): ((key: string) => boolean) => sharedUsage(Object.values(index.media ?? {}));
