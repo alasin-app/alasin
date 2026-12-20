@@ -2,8 +2,9 @@
 # OpenSSF Scorecard: checks the repository's security practices (pinned
 # actions, token permissions, branch protection, dependency updates, code
 # scanning) and reports them in code scanning (Security → Code scanning) and on
-# the README badge. Scheduled and branch_protection_rule runs start only from
-# the default branch (main); workflow_dispatch runs it by hand.
+# the README badge. Scorecard analyses only the default branch (dev), and
+# scheduled and branch_protection_rule runs start from it; workflow_dispatch
+# runs it by hand.
 #
 # SCORECARD_TOKEN is a fine-grained token with read-only Administration on
 # this repository, so the Branch-Protection check can read the rulesets in
@@ -16,7 +17,7 @@ name: Scorecard
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
   schedule:
     - cron: "23 5 * * 1"
   branch_protection_rule:
