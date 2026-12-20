@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/alasin-app/alasin/compare/v1.18.1...v1.19.0) (2026-12-20)
+
+
+### Features
+
+* **release:** sign release tags with gitsign ([#573](https://github.com/alasin-app/alasin/issues/573)) ([bb932d0](https://github.com/alasin-app/alasin/commit/bb932d084a334e56aa6b4c892332ee69ae4d85e7)), closes [#572](https://github.com/alasin-app/alasin/issues/572)
+
 ## [1.18.1](https://github.com/alasin-app/alasin/compare/v1.18.0...v1.18.1) (2026-12-20)
 
 
