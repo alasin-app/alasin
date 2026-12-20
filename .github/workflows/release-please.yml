@@ -38,12 +38,25 @@ jobs:
       sha: ${{ steps.release.outputs.sha }}
       release_id: ${{ steps.release.outputs.id }}
     steps:
+      # Releases and the release PR in two steps: a new release is a draft
+      # without a tag until the tag job runs, so in the same run release-please
+      # would find no previous release and build the release PR from every
+      # commit since the start. After a release there's nothing left to
+      # release; the next merge into main opens the next release PR.
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
+          skip-github-pull-request: true
+      - if: steps.release.outputs.release_created != 'true'
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: main
+          skip-github-release: true
 
   tag:
     name: signed tag
