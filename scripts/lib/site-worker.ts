@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountId, buildsToken, cloudflareApi, zoneFor } from "./cloudflare-api";
-import { BUILD_TRIGGERS } from "./create-site";
+import { BUILD_TRIGGERS, samePaths } from "./create-site";
 import { capture } from "./proc";
 
 /** Creates the Worker with a one-page placeholder, until its first build replaces it. */
@@ -36,6 +36,8 @@ interface Trigger {
   trigger_name: string;
   branch_includes: string[];
   branch_excludes: string[];
+  path_includes?: string[];
+  path_excludes?: string[];
   build_token_uuid?: string;
 }
 
@@ -50,8 +52,14 @@ export interface BuildToken {
  * `chooseToken` picks the account's build token (the token Workers Builds
  * deploys with) when there are several: some may have been deleted or rolled,
  * and the API doesn't say which. Existing triggers are switched to it.
+ * `pathExcludes`: the folders whose changes alone don't start a build (#530).
  */
-export async function connectBuilds(worker: string, repository: string, chooseToken: (tokens: BuildToken[]) => Promise<BuildToken>): Promise<{ branch: string; build: string }[]> {
+export async function connectBuilds(
+  worker: string,
+  repository: string,
+  pathExcludes: string[],
+  chooseToken: (tokens: BuildToken[]) => Promise<BuildToken>,
+): Promise<{ branch: string; build: string }[]> {
   const token = buildsToken();
   const acc = accountId();
   const api = <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
@@ -89,8 +97,11 @@ export async function connectBuilds(worker: string, repository: string, chooseTo
   const started: { branch: string; build: string }[] = [];
   for (const t of BUILD_TRIGGERS) {
     let trigger = existing.find((e) => e.trigger_name === t.trigger_name);
-    if (trigger && trigger.build_token_uuid !== buildToken.build_token_uuid) {
-      trigger = await api<Trigger>(`/builds/triggers/${trigger.trigger_uuid}`, { method: "PATCH", body: { build_token_uuid: buildToken.build_token_uuid } });
+    if (trigger && (trigger.build_token_uuid !== buildToken.build_token_uuid || !samePaths(trigger.path_excludes, pathExcludes))) {
+      trigger = await api<Trigger>(`/builds/triggers/${trigger.trigger_uuid}`, {
+        method: "PATCH",
+        body: { build_token_uuid: buildToken.build_token_uuid, path_includes: trigger.path_includes?.length ? trigger.path_includes : ["*"], path_excludes: pathExcludes },
+      });
     }
     trigger ??= await api<Trigger>("/builds/triggers", {
       method: "POST",
@@ -106,11 +117,37 @@ export async function connectBuilds(worker: string, repository: string, chooseTo
         branch_includes: t.branch_includes,
         branch_excludes: t.branch_excludes,
         path_includes: ["*"],
-        path_excludes: [],
+        path_excludes: pathExcludes,
       },
     });
     const build = await api<{ build_uuid: string }>(`/builds/triggers/${trigger.trigger_uuid}/builds`, { method: "POST", body: { branch: t.branch } });
     started.push({ branch: t.branch, build: build.build_uuid });
   }
   return started;
+}
+
+/**
+ * Sets the exclude paths of the site Worker's build triggers (#530), for a
+ * site connected before create-site set them. Changes only the paths, and
+ * starts no build. Returns the names of the triggers it changed.
+ */
+export async function setBuildPathExcludes(worker: string, pathExcludes: string[]): Promise<string[]> {
+  const token = buildsToken();
+  const acc = accountId();
+  const api = <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
+  const scripts = await api<{ id: string; tag: string }[]>("/workers/scripts");
+  const tag = scripts.find((s) => s.id === worker)?.tag;
+  if (!tag) throw new Error(`Worker ${worker} not found in the account`);
+  const existing = await api<Trigger[]>(`/builds/workers/${tag}/triggers`);
+  const changed: string[] = [];
+  for (const t of BUILD_TRIGGERS) {
+    const trigger = existing.find((e) => e.trigger_name === t.trigger_name);
+    if (!trigger || samePaths(trigger.path_excludes, pathExcludes)) continue;
+    await api(`/builds/triggers/${trigger.trigger_uuid}`, {
+      method: "PATCH",
+      body: { path_includes: trigger.path_includes?.length ? trigger.path_includes : ["*"], path_excludes: pathExcludes },
+    });
+    changed.push(t.trigger_name);
+  }
+  return changed;
 }
