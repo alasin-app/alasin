@@ -39,6 +39,7 @@ import { draftInfo, maintainedFields, parseDay, pendingText, stripPending, withF
 import { isUlid } from "../../shared/ulid";
 import { contentRoot } from "../../shared/content-root";
 import { bundleImageType, isPlainPath } from "../../shared/bundle-files";
+import type { ContentEntry } from "../../shared/media-usage";
 import { archivedOrigin, publishedKind } from "../lib/content-paths";
 import { lockedBy } from "../lib/lock-check";
 import { planUpdate } from "../lib/update-file";
@@ -88,6 +89,18 @@ async function graphql(token: string, body: unknown): Promise<Response> {
   });
   if (!res.ok) throw new GitHubError(`GraphQL returned ${res.status}`, res.status);
   return res;
+}
+
+/**
+ * The folders Alasin reads, by name (see contentDirs), from the same query as
+ * GET /api/content. Throws if GitHub doesn't answer with them.
+ */
+export async function readContentFolders(token: string, config: AlasinConfig): Promise<{ dir: string; entries: ContentEntry[] }[]> {
+  const res = await graphql(token, contentQuery(config));
+  const body = (await res.json()) as { data?: { repository?: Record<string, { entries?: ContentEntry[] } | null> | null } };
+  const repo = body.data?.repository;
+  if (!repo) throw new GitHubError("GraphQL returned no repository", 502);
+  return Object.entries(contentDirs(config)).map(([name, dir]) => ({ dir: dir!, entries: repo[name]?.entries ?? [] }));
 }
 
 /** GitHub's response as it is: the browser reads it. */

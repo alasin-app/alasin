@@ -10,7 +10,7 @@
 //
 //   GET  /api/media-bin              the images (variants grouped) and files in the Bin, with who deleted them when
 //   GET  /api/media-bin/file?key=    an image, variant or file in the Bin, to logged-in users only, never cached
-//   POST /api/media-bin/delete  {keys}  → {deleted}  (MEDIA keys of main images or files, at most 20)
+//   POST /api/media-bin/delete  {keys}  → {deleted}  (MEDIA keys of main images or files nothing uses, at most 20)
 //   POST /api/media-bin/recover {key}   → {key}
 //   POST /api/media-bin/purge   {keys}  → {removed}  (at most 100)
 
@@ -22,6 +22,9 @@ import { inlineDisposition } from "../lib/publish-media";
 import type { AppEnv } from "../app";
 import { ATTACHMENT } from "../../shared/file-types";
 import { attachmentKey, IMAGE, inside, safe } from "./library";
+import { readContentFolders } from "./content";
+import { markdownFiles, mediaKeysIn, mediaUsage } from "../../shared/media-usage";
+import { getUserToken } from "../session";
 
 /** Where deleted images are kept in DRAFTS. Not a draft ID, so the nightly cleanup leaves it alone. */
 export const MEDIA_BIN = "media-bin/";
@@ -59,6 +62,24 @@ async function copy(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string
   const object = await from.get(fromKey);
   if (!object) throw new Error(`${fromKey} vanished while being moved`);
   await to.put(toKey, await object.arrayBuffer(), { httpMetadata: object.httpMetadata, customMetadata: metadata(object.customMetadata ?? {}) });
+}
+
+/**
+ * The first file of the site's content that uses each of `keys` (its size
+ * variants included), as the app decides it in *Media*: one GitHub request,
+ * of the repository as it is now (#547).
+ */
+async function usedBy(c: Context<AppEnv>, keys: string[]): Promise<Map<string, string>> {
+  const config = c.get("config");
+  const media = { contentPrefix: config.media.content_prefix, publicUrl: config.media.public_url };
+  const found = new Map<string, string>();
+  for (const { dir, entries } of await readContentFolders(await getUserToken(c), config)) {
+    for (const f of markdownFiles(entries)) {
+      const uses = mediaUsage([mediaKeysIn(f.text, media)]);
+      for (const key of keys) if (!found.has(key) && uses(key)) found.set(key, `${dir}/${f.rel}`);
+    }
+  }
+  return found;
 }
 
 async function limited(c: Context<AppEnv>): Promise<boolean> {
@@ -115,7 +136,10 @@ mediaBin.post("/delete", async (c) => {
   if (keys.some((k) => !mediaKey(config, k))) return c.json({ error: "invalid", message: "Only images and files in the media library can be deleted." }, 400);
   if (await limited(c)) return c.json({ error: "rate_limited", message: "Too many saves. Wait a moment and try again." }, 429);
 
-  // Everything is checked before anything moves.
+  // Everything is checked before anything moves. Only what nothing uses: the app offers nothing else, but its list can be old.
+  const used = await usedBy(c, keys);
+  const inUse = keys.find((k) => used.has(k));
+  if (inUse) return c.json({ error: "in_use", message: `${inUse} is used in ${used.get(inUse)}. Only images and files nothing uses can be deleted.`, key: inUse, path: used.get(inUse) }, 409);
   const moves: { key: string; objects: string[] }[] = [];
   for (const key of keys) {
     const objects = await withVariants(c.var.media, "", key);
