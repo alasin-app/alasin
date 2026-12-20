@@ -188,12 +188,12 @@ export function teamProblems(owner: string, repo: string, team: string, appId: n
     else if (access.out !== "true") problems.push(`The team ${owner}/${team} can't push to ${owner}/${repo}: give it the Write role (or higher) in the repository's Settings → Collaborators and teams.`);
   }
   const installed = ghApi(`orgs/${owner}/installations`, `.installations[] | select(.app_id == ${appId}) | .permissions.members // "none"`);
-  if ("error" in installed) unchecked.push(`the app's permissions on ${owner} (GitHub answered ${installed.error}; only the organisation's owners can see them)`);
-  else if (!installed.out) problems.push(`The GitHub App isn't installed on the organisation ${owner}.`);
-  else if (installed.out === "none") {
-    problems.push(
-      `The GitHub App's installation on ${owner} lacks the organisation permission Members: read. In the app's settings (Permissions & events → Organization permissions → Members), choose Read-only and save; then approve the new permission on the installation (${owner}'s Settings → GitHub Apps → the app → Review request).`,
+  const howTo = `In the app's settings (Permissions & events → Organization permissions → Members), choose Read-only and save; then approve the new permission on the installation (${owner}'s Settings → GitHub Apps → the app → Review request).`;
+  if ("error" in installed) {
+    unchecked.push(
+      `the app's permissions on ${owner} (GitHub answered ${installed.error}; only the organisation's owners can see them). Make sure its installation on ${owner} has the organisation permission Members: read. ${howTo}`,
     );
-  }
+  } else if (!installed.out) problems.push(`The GitHub App isn't installed on the organisation ${owner}.`);
+  else if (installed.out === "none") problems.push(`The GitHub App's installation on ${owner} lacks the organisation permission Members: read. ${howTo}`);
   return { problems, unchecked };
 }
