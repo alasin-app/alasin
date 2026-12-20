@@ -1,5 +1,7 @@
 # Alasin
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/alasin-app/alasin/badge)](https://scorecard.dev/viewer/?uri=github.com/alasin-app/alasin)
+
 Alasin (Finnish for "anvil") is a web app for writing and publishing pages and posts on a **Hugo site stored in GitHub, hosted on Cloudflare, with images in R2**. It's built for a small group of people who write together and want something as easy as a hosted CMS, especially on iPhone and iPad, without leaving their own Hugo, GitHub and Cloudflare setup. One Alasin can serve several sites.
 
 See it at **[alasin.app](https://alasin.app)**: features, screenshots, and what each release brought.

@@ -17,6 +17,7 @@ Alasin follows **OWASP ASVS 5.0, Level 2**, a widely used standard for web appli
 - **Every change** goes through a pull request; nothing is pushed to the main branches directly. Automated checks must pass first: tests (including security tests for sign-in, access, uploads and data safety), code scanning, a dependency audit, and a check that nothing identifying a real site slips into the code.
 - **Security review.** Changes that touch sign-in, access, uploads or data are reviewed for security before they're merged.
 - **Dependencies** are few and pinned to exact versions. Updates come through Dependabot and are reviewed before merging. Install scripts run only for versions someone has reviewed, and build actions are pinned to exact commits.
+- **Repository settings.** [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/alasin-app/alasin) checks the repository's own practices every week (pinned actions, token permissions, branch protection, code scanning), so a setting that drifts is noticed.
 - **Audits.** The whole codebase is audited against the standard from time to time. Each finding becomes an issue and is fixed in a release. The latest audit: [#551](https://github.com/alasin-app/alasin/issues/551).
 
 ## Reporting a problem

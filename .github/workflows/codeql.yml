@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Code scanning. GitHub only offers it for free on public repositories, so the
-# job is skipped while the repository is private.
+# Code scanning with CodeQL. GitHub's default setup stays off, so the two don't
+# conflict.
 name: CodeQL
 
 on:
@@ -16,7 +16,6 @@ permissions:
 jobs:
   analyze:
     name: codeql
-    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
