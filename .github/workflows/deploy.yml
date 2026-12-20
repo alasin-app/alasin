@@ -7,6 +7,11 @@
 #     release's tag (a release made by release-please doesn't start workflows
 #     itself), or by hand: Run workflow with a tag.
 #
+# A release tag after v1.18.1 must carry the release workflow's gitsign
+# signature (release-please.yml), checked with this workflow's own gitsign
+# before anything from the tag runs; the commit it verified is what gets
+# deployed. Earlier tags weren't signed and are deployed without the check.
+#
 # Enabled by the repository variable ALASIN_DEPLOY: "dev" deploys only the dev
 # environment, "production" only releases, "true" both. Each
 # deployment uses a protected GitHub environment ("dev", "production") with:
@@ -51,11 +56,15 @@ jobs:
     concurrency:
       group: deploy-${{ (github.event_name == 'release' || inputs.tag) && 'production' || 'dev' }}
       cancel-in-progress: false
+    env:
+      # The last release whose tag isn't signed.
+      LAST_UNSIGNED: "1.18.1"
     steps:
       # Production deploys only a release tag (#548). The environment's branch
       # policy checks the ref the workflow runs from, not what is checked out, so
       # the tag given is checked here: vX.Y.Z, and a tag that exists.
       - name: Check the release tag
+        id: tag
         if: github.event_name == 'release' || inputs.tag
         env:
           TAG: ${{ inputs.tag || github.event.release.tag_name }}
@@ -70,10 +79,34 @@ jobs:
             echo "::error::There is no tag $TAG."
             exit 1
           fi
+          newest=$(printf '%s\n%s\n' "${TAG#v}" "$LAST_UNSIGNED" | sort -V | tail -n 1)
+          if [ "${TAG#v}" != "$LAST_UNSIGNED" ] && [ "$newest" = "${TAG#v}" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$TAG is from before signed tags: its signature isn't checked."
+          fi
+      # The signature is checked with gitsign from this workflow's own commit,
+      # never with anything from the tag.
+      - if: steps.tag.outputs.signed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.tag.outputs.signed == 'true'
+        uses: ./.github/actions/setup-gitsign
+      - name: Verify the tag's signature
+        id: verify
+        if: steps.tag.outputs.signed == 'true'
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-please.yml@refs/heads/main
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          git fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+          gitsign verify-tag --certificate-identity="$IDENTITY" --certificate-oidc-issuer="$ISSUER" "$TAG"
+          echo "commit=$(git rev-parse "$TAG^{commit}")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A tag by its full name, so a branch with the same name is never picked.
-          ref: ${{ (inputs.tag || github.event.release.tag_name) && format('refs/tags/{0}', inputs.tag || github.event.release.tag_name) || github.sha }}
+          # The commit the signature was verified for; an unsigned (older) tag
+          # by its full name, so a branch with the same name is never picked.
+          ref: ${{ steps.verify.outputs.commit || ((inputs.tag || github.event.release.tag_name) && format('refs/tags/{0}', inputs.tag || github.event.release.tag_name) || github.sha) }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc

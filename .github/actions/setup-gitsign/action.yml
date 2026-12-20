@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Installs gitsign (Sigstore's keyless git signing) and sets git up to sign and
+# verify tags with it. Used by the release workflow, which signs release tags,
+# and by the deploy workflow, which verifies them.
+#
+# The binary is checked against the SHA-256 below. Dependabot doesn't update
+# it: to move to a new version, change VERSION and SHA256 together, taking the
+# hash from the release's checksums.txt (https://github.com/sigstore/gitsign/releases).
+name: Set up gitsign
+description: Install gitsign and configure git to use it for tags.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: "0.18.0"
+        SHA256: 2bc625472a08fea3bb6a57982c7d8b4978d1032251d305ceef3bf2ded0ca4483
+      run: |
+        dir="$RUNNER_TEMP/gitsign"
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/gitsign" "https://github.com/sigstore/gitsign/releases/download/v${VERSION}/gitsign_${VERSION}_linux_amd64"
+        echo "$SHA256  $dir/gitsign" | sha256sum -c -
+        chmod +x "$dir/gitsign"
+        echo "$dir" >> "$GITHUB_PATH"
+        git config --global gpg.format x509
+        git config --global gpg.x509.program gitsign

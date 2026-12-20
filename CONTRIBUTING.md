@@ -26,7 +26,7 @@ Running the app locally, a test environment and the code's layout: see [Developm
 - Promote `dev` to `main` with a PR merged as a **merge commit, not a squash**, so every conventional commit reaches `main` and the changelog.
 - **Hotfixes:** a `fix/…` branch from `main`, PR into `main`, release, then merge `main` back into `dev`.
 - After each release, merge `main` back into `dev`.
-- **`dev` and `main` change only through pull requests**, enforced by the repository's rulesets: no direct pushes, force pushes or deleting them. Into `dev`, the checks `check`, `skeleton`, `codeql` and `pr-title` must pass. `main` requires no checks, because the release PR gets none (release-please opens it with the workflow token, which starts no workflows); the PR from `dev` and hotfix PRs still run them. No approval is needed. Admins can merge a pull request without waiting for its checks, but can't push directly either.
+- **`dev` and `main` change only through pull requests**, enforced by the repository's rulesets: no direct pushes, force pushes or deleting them. Into `dev`, the checks `check`, `skeleton`, `codeql` and `pr-title` must pass. `main` requires no checks, because the release PR gets none (release-please opens it with the workflow token, which starts no workflows); the PR from `dev` and hotfix PRs still run them. No approval is needed. Admins can merge a pull request without waiting for its checks, but can't push directly either. Release tags (`v*`) can be created but never moved or deleted, by anyone (a tag ruleset with no bypass).
 
 ## Pull request titles
 
@@ -58,7 +58,7 @@ For Alasin, a change is breaking if an existing deployment would stop working or
 
 **Testing:** manual test runs are done on a development deployment running `dev`, before a release, never on production. After a release updates production, only smoke checks follow. See [Testing](wiki/Testing.md).
 
-Nobody edits version numbers by hand. After each merge to `main`, [release-please](https://github.com/googleapis/release-please) opens or updates a release PR with the version bump and `CHANGELOG.md`. Merging it tags `vX.Y.Z` and publishes the GitHub Release, which deploys production (if continuous deployment is enabled).
+Nobody edits version numbers by hand. After each merge to `main`, [release-please](https://github.com/googleapis/release-please) opens or updates a release PR with the version bump and `CHANGELOG.md`. Merging it makes a draft GitHub Release. The release workflow then signs the tag `vX.Y.Z` with [gitsign](https://github.com/sigstore/gitsign) (Sigstore, keyless: the signature names the release workflow on `main`, and there's no key to keep), checks the signature, pushes the tag and publishes the release, which deploys production (if continuous deployment is enabled). If signing fails, the release stays a draft, nothing is tagged or deployed, and re-running the failed jobs finishes it: do that before anything else is merged into `main`, or release-please, which doesn't see a release without a tag, opens a second release PR for the same changes. Tags are never moved or replaced: a mistake is fixed with a new version. Releases up to 1.18.1 have unsigned tags.
 
 ### Before 1.0.0
 
