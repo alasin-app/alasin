@@ -136,6 +136,19 @@ describe("draft deletion never reaches MEDIA", () => {
   });
 });
 
+describe("unexpected errors", () => {
+  it("answer with a generic message, keeping the details in the log", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { cookie } = await login(gh, ALLOWED_USER);
+    const failing = { list: async () => Promise.reject(new Error("bucket detail at /internal/path")) } as unknown as R2Bucket;
+    const res = await call("/api/media-bin", { cookie }, { DRAFTS: failing });
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: "internal", message: "Something went wrong. Please try again." });
+    expect(text).not.toContain("internal/path");
+  });
+});
+
 describe("GitHub tokens", () => {
   it("never appear in a response to the browser", async () => {
     const refreshToken = "ghr_testrefresh0000";

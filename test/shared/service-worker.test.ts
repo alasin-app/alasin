@@ -36,10 +36,10 @@ function load() {
   // eslint-disable-next-line no-new-func
   new Function("self", "caches", "fetch", script)(self, caches, fetch);
 
-  /** Sends a fetch event; returns the response the worker gave, or undefined when it let the browser handle it. */
+  /** Sends a fetch event for a path (or a full URL); returns the response the worker gave, or undefined when it let the browser handle it. */
   const send = async (path: string, init: { method?: string; mode?: string } = {}) => {
     let responded: Promise<Response> | undefined;
-    const request = Object.assign(new Request(ORIGIN + path, { method: init.method ?? "GET" }), { mode: init.mode ?? "cors" });
+    const request = Object.assign(new Request(path.startsWith("https://") ? path : ORIGIN + path, { method: init.method ?? "GET" }), { mode: init.mode ?? "cors" });
     const event: FetchEvent = { request, respondWith: (r) => (responded = r) };
     listeners.fetch!(event);
     return responded && (await responded);
@@ -61,6 +61,7 @@ describe("service worker", () => {
   it("leaves other origins and other methods alone", async () => {
     const sw = load();
     expect(await sw.send("/assets/app.js", { method: "POST" })).toBeUndefined();
+    expect(await sw.send("https://cdn.example.net/assets/app.js")).toBeUndefined();
     expect(sw.opened).toEqual([]);
   });
 

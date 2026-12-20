@@ -49,7 +49,7 @@ Everything that crosses into the Worker is checked there: the browser is never t
 
 ## Rules
 
-Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the tests that cover it (files under [`test/`](https://github.com/alasin-app/alasin/tree/dev/test); *manual* means a check of the [test run](Test-Environment.md)).
+Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the tests that cover it (files under [`test/`](https://github.com/alasin-app/alasin/tree/dev/test), given by file because test names change; in each file, the `describe` blocks name the rule they cover).
 
 ### Sign-in and access
 
@@ -65,8 +65,8 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 
 | Rule | ASVS 5.0 | Tests |
 | --- | --- | --- |
-| `__Host-` cookie, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, encrypted, referring to a server-side record in KV | V3.3.1, V3.3.2, V3.3.4, V7.2.1, V7.2.2, V7.2.4 | `worker/auth.test.ts` |
-| Idle and absolute timeouts; logout ends the session server-side and revokes the GitHub token | V7.1.1, V7.3.1, V7.3.2, V7.4.1 | `worker/auth.test.ts` |
+| `__Host-` cookie, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, encrypted, referring to a server-side record in KV under a new random 256-bit ID at each login | V3.3.1, V3.3.2, V3.3.3, V3.3.4, V7.2.1, V7.2.2, V7.2.3, V7.2.4 | `worker/auth.test.ts` |
+| Idle and absolute timeouts (by default 7 and 30 days, see [Configuration](Configuration.md)); logout ends the session server-side and revokes the GitHub token | V7.1.1, V7.3.1, V7.3.2, V7.4.1 | `worker/auth.test.ts` |
 | Logout tells the browser to clear its caches and storage (`Clear-Site-Data`) | V14.3.1 | `worker/security.test.ts` |
 | GitHub tokens only in KV, AES-GCM encrypted, never sent to the browser or logged; refreshed before expiry, session ended if refresh fails | V10.1.1, V11.3.2, V11.3.3, V14.2.4 | `worker/auth.test.ts`, `worker/crypto.test.ts`, `worker/security.test.ts` |
 
@@ -83,7 +83,7 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 
 | Rule | ASVS 5.0 | Tests |
 | --- | --- | --- |
-| Bodies validated against schemas, with size limits (413) | V2.2.1, V5.2.1 | `worker/drafts.test.ts`, `worker/media.test.ts` |
+| Bodies validated against schemas, with size limits (413) | V2.2.1, V5.2.1, V15.2.2 | `worker/drafts.test.ts`, `worker/media.test.ts` |
 | Client paths normalised, no `..` or absolute paths, only inside the configured content folders and extensions; moves check source and destination | V5.3.2, V8.2.2 | `worker/drafts`, `edit-published`, `lifecycle`, `bin`, `categories`, `content` tests |
 | R2 keys: draft keys from a validated draft ID and a server-made name; library listing only under the browse prefixes; media Bin keys validated | V5.3.2, V8.2.2 | `worker/media.test.ts`, `worker/library.test.ts`, `worker/media-bin.test.ts` |
 | Avatar proxy: numeric IDs only, fixed upstream, size and type limits | V1.3.6 | `worker/http.test.ts` |
@@ -92,19 +92,19 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 
 | Rule | ASVS 5.0 | Tests |
 | --- | --- | --- |
-| State-changing requests need `X-Alasin: 1`, a matching `Origin` and a JSON body (uploads: the file), checked before authentication; other hostnames get a redirect or 421 | V3.5.1, V3.5.3 | `worker/http.test.ts` |
+| State-changing requests need `X-Alasin: 1`, a matching `Origin` and a JSON body (uploads: the file), checked before authentication; other hostnames get a redirect or 421; the app has a hostname of its own, apart from the site and its images | V3.5.1, V3.5.3, V3.5.4 | `worker/http.test.ts` |
 | CSP (`script-src 'self' 'wasm-unsafe-eval'`, a per-page style nonce, no inline scripts, `frame-ancestors 'none'`), HSTS, `nosniff`, Referrer-Policy, Permissions-Policy, COOP, CORP and `X-Frame-Options` on every response, including static files and redirects | V3.4.1, V3.4.3, V3.4.4, V3.4.5, V3.4.6 | `worker/http.test.ts`, `worker/sites.test.ts` |
 | Markdown is never turned into HTML in the app: text reaches the page only through Preact and CodeMirror; HTML strings are refused by lint | V3.2.2, V1.3.5 | ESLint (`no-restricted-syntax` in [`eslint.config.js`](https://github.com/alasin-app/alasin/blob/dev/eslint.config.js)) |
-| Stored files are served with a type from their extension, `nosniff`, and a sandboxing CSP (SVG and other images; PDF without the sandbox, which browsers won't show) | V3.2.1, V4.1.1, V1.3.4 (in part: see *Known limits*) | `worker/content.test.ts`, `worker/media.test.ts`, `worker/media-bin.test.ts` |
+| Stored files are served with a type from their extension, `nosniff`, and a sandboxing CSP (SVG and other images; PDF without the sandbox, which browsers won't show); a PDF's file name, made by the server, is sent cleaned in `Content-Disposition` | V3.2.1, V4.1.1, V5.4.1, V5.4.2, V1.3.4 (in part: see *Known limits*) | `worker/content.test.ts`, `worker/media.test.ts`, `worker/media-bin.test.ts` |
 | API responses are sent with `no-store`; the service worker caches only build files, icons and the app shell, and API and sign-in requests never pass through it | V14.3.2 | `worker/http.test.ts`, `shared/service-worker.test.ts` |
 
 ### Uploads
 
 | Rule | ASVS 5.0 | Tests |
 | --- | --- | --- |
-| Only the configured image types (and PDF when `[files]` allows it); magic bytes must match; SVG and HTML refused; size limit; the server sets type and name | V5.1.1, V5.2.1, V5.2.2, V5.3.1 | `worker/media.test.ts`, `shared/file-types.test.ts` |
+| Only the configured image types (and PDF when `[files]` allows it); magic bytes must match; SVG and HTML refused; size limit (types and limits in [Configuration](Configuration.md)); the server sets type and name | V5.1.1, V5.2.1, V5.2.2, V5.3.1 | `worker/media.test.ts`, `shared/file-types.test.ts` |
 | No location published: the browser re-encodes photos and strips GIF metadata; the Worker refuses GPS in EXIF or XMP, and metadata it can't read | V16.5.3 | `worker/media.test.ts`, `shared/image-files.test.ts` |
-| Uploads and commits are rate-limited per user | V2.4.1 | `worker/security.test.ts` |
+| Uploads and commits are rate-limited per user | V2.4.1, V15.2.2 | `worker/security.test.ts` |
 
 ### Data safety
 
@@ -119,7 +119,8 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 
 | Rule | ASVS 5.0 | Tests |
 | --- | --- | --- |
-| Secrets only as Worker secrets (`.dev.vars` locally), never in configuration or the repository; rotation reminders | V13.3.1, V13.3.2, V11.1.1 | `scripts/bindings.test.ts`; manual |
+| Secrets only as Worker secrets (`.dev.vars` locally), never in configuration or the repository; rotation reminders ([Housekeeping](Housekeeping.md#rotating-secrets)) | V13.3.1, V13.3.2, V11.1.1 | `shared/housekeeping.test.ts` (reminders); storage is by design of `npm run setup` |
+| Unexpected errors answer with a generic message; the details go only to the log | V16.5.1 | `worker/security.test.ts` |
 | Logs hold request IDs, routes, status codes and GitHub user IDs; tokens and JWTs are redacted | V16.2.5, V16.4.1 | `worker/crypto.test.ts` |
 | Production deploys only an existing release tag | — | CI (`deploy.yml`) |
 | Dependencies pinned with a lockfile; install scripts only for reviewed versions; Actions pinned to commits; least-privilege workflow permissions; CodeQL, Dependabot and `npm audit` | V15.2.1 | CI (`ci.yml`) |
@@ -129,6 +130,7 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 - **Access is re-checked about hourly**, not on every request. Someone removed on GitHub keeps access for up to an hour.
 - **WebAssembly compiling is allowed** (`'wasm-unsafe-eval'`) for the bundled WebP encoder, which iOS browsers need. Scripts still come only from the app itself.
 - **SVG files are sandboxed, not sanitised** (V1.3.4 asks for either). They're served with a policy that blocks scripts, and the app shows them only as images, where scripts don't run; but they aren't cleaned.
+- **The browser keeps a copy of the site's content** (IndexedDB) so the app opens quickly; V14.3.3 allows only session tokens there. It holds no tokens or keys, and logout clears it.
 - **Rate limits are approximate**: Cloudflare's limiter counts per location, so they slow abuse rather than set an exact cap.
 - **No SBOM and no written fix time frames** (V15.1.1, V15.1.2). Dependencies are few and audited in CI; see [Security Practices](Security-Practices.md).
 
