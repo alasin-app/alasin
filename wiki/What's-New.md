@@ -1,5 +1,10 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.18.0 (20 December 2026)
+
+- **Access through a GitHub team.** When the site's repository belongs to an organisation, you can name a team whose members may use the site, and nobody else. Manage editors by adding and removing them in the team on GitHub; *Users* shows the team's members and links to the team.
+- **Saving no longer rebuilds new sites.** Sites made with `create-site` are built only when something is published, not on every save of a draft or a change. For a site made earlier, run `create-site` again for it once.
+
 ## 1.17.0 (19 December 2026)
 
 - **Republishing a page whose parent page is gone.** An archived page whose parent page no longer exists isn't republished on its own any more. Its preview explains why and offers *Republish as draft*, so you can choose another page to put it under.
