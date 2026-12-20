@@ -440,7 +440,9 @@ async function setupGitHubApp(): Promise<Record<string, string>> {
         default: `Alasin ${repo}${env ? ` ${env}` : ""}`.slice(0, 34),
         validate: (v) => (v.length >= 1 && v.length <= 34 ? null : "1–34 characters"),
       });
-      const app = await gh.createAppWithManifest({ name, appUrl, callbackUrls: callbacks, organization, log: info });
+      const members = teamSites().length > 0;
+      if (members) info("A site has a team (github.team): the app also asks for the organisation permission Members: read.");
+      const app = await gh.createAppWithManifest({ name, appUrl, callbackUrls: callbacks, organization, members, log: info });
       setAlasin("github", "app_id", app.id);
       setAlasin("github", "client_id", app.clientId);
       secrets.GITHUB_CLIENT_SECRET = app.clientSecret;
@@ -475,7 +477,46 @@ async function setupGitHubApp(): Promise<Record<string, string>> {
   }
 
   await installOn(privateKey);
+  await checkTeams();
   return secrets;
+}
+
+/** The sites (ids, or null for the one site) whose configuration names a team. */
+function teamSites(): (string | null)[] {
+  const current = site.id;
+  const found = (siteIds().length ? siteIds() : [null]).filter((id) => {
+    useSite(id);
+    return !isUnset(get(effective(), "github.team"));
+  });
+  useSite(current);
+  return found;
+}
+
+/**
+ * Sites with a team (#505): the repository must belong to an organisation
+ * (refused otherwise), and the team must exist, have Write on the repository,
+ * and the app's installation Members: read. What's wrong is said with how to fix it.
+ */
+async function checkTeams() {
+  const current = site.id;
+  for (const id of teamSites()) {
+    useSite(id);
+    const e = effective();
+    const owner = String(get(e, "github.owner"));
+    const repo = String(get(e, "github.repo"));
+    const team = String(get(e, "github.team"));
+    const label = id ? `site ${id}: ` : "";
+    const ownerInfo = await gh.lookupUser(owner);
+    if (ownerInfo && ownerInfo.type !== "Organization") {
+      throw new Error(`${label}github.team is set, but ${owner} is a user, not an organisation: teams exist only in organisations. Remove github.team.`);
+    }
+    const { problems, unchecked } = gh.teamProblems(owner, repo, team, Number(get(e, "github.app_id")));
+    if (!problems.length && !unchecked.length) ok(`${label}team ${owner}/${team} has Write on ${owner}/${repo}, and the app can read its members`);
+    for (const p of problems) warn(`${label}${p}`);
+    for (const u of unchecked) warn(`${label}couldn't check ${u}.`);
+    if (problems.length) info("Until this is fixed, nobody can log in to the site: access through a team fails closed.");
+  }
+  useSite(current);
 }
 
 /**

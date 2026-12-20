@@ -43,6 +43,8 @@ export interface SiteState {
   secondAuthor?: { login: string; name: string };
   /** Keys of the items create-site made (see Item.key). */
   created: string[];
+  /** The site Worker's build triggers' exclude paths, as last set (#530). */
+  buildPathExcludes?: string[];
 }
 
 /** Whether the site gets the sample content: a dev environment, or a test site. */
@@ -312,6 +314,34 @@ export const BUILD_TRIGGERS = [
   { trigger_name: "Deploy main", branch_includes: ["main"], branch_excludes: [] as string[], deploy_command: "npx wrangler deploy", branch: "main" },
   { trigger_name: "Preview other branches", branch_includes: ["*"], branch_excludes: ["main"], deploy_command: "npx wrangler versions upload", branch: "dev" },
 ];
+
+/** A site's folders that Hugo never builds: [drafts], [archive] and [bin] `dir`. */
+export interface ContentFolders {
+  drafts: { dir: string };
+  archive: { dir: string };
+  bin: { dir: string };
+}
+
+/**
+ * The build triggers' exclude paths (#530): the drafts, archive and Bin
+ * folders of every config the site Worker builds for (production and dev).
+ * A commit that changes only these doesn't start a build. Workers Builds'
+ * `*` also matches `/`, so `drafts/*` covers the folders below it too.
+ */
+export function buildPathExcludes(configs: ContentFolders[]): string[] {
+  const out: string[] = [];
+  for (const c of configs) {
+    for (const dir of [c.drafts.dir, c.archive.dir, c.bin.dir]) {
+      const path = `${dir}/*`; // the schema's repoDir: no leading or trailing slash
+      if (!out.includes(path)) out.push(path);
+    }
+  }
+  return out;
+}
+
+/** Whether two path lists hold the same paths, in any order. */
+export const samePaths = (a: readonly string[] | undefined, b: readonly string[]) =>
+  !!a && a.length === b.length && b.every((p) => a.includes(p));
 
 /** A branch's preview address of a Worker: https://<branch>-<worker>.<subdomain>.workers.dev/ */
 export function previewUrl(worker: string, branch: string, subdomain: string): string {

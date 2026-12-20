@@ -47,6 +47,7 @@ The site repository and the GitHub App used to log in. Secrets go in Worker secr
 | `app_id` | integer | **required** | `123456` | ID of the GitHub App used for login. Filled in by `npm run setup`. |
 | `client_id` | string | **required** | `"Iv23liAbCdEfGhIjKlMn"` | Client ID of the GitHub App. Filled in by `npm run setup`. |
 | `installation_id` | integer | — | — | Installation ID of the GitHub App on the site repository, used by the daily cleanup. Filled in by `npm run setup`. |
+| `team` | string | — | — | Slug of a team in the repository's organisation whose members may use the site (only for repositories owned by an organisation). When set, membership of the team is what gives access, in place of write access to the repository; the team needs Write on the repository, and the GitHub App the organisation permission Members: read. Unset: everyone with write access to the repository can log in. Set it in `alasin.toml` for every site, or in a site's `sites/<id>.toml`. |
 
 ### `[media]`
 

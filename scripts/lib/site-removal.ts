@@ -176,6 +176,7 @@ export async function removeSite(steps: RemovalStep[], mode: RemoveMode, items: 
       await deleteWorker(s.name);
       forget(s.key);
       if (state.domains.site) forget(`domain:${state.domains.site}`);
+      delete state.buildPathExcludes;
       forget(`builds:${s.name}`);
       c.ok(`${s.name}: deleted`);
     } else if (s.kind === "bucket") {

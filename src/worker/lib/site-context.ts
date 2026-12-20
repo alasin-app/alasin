@@ -3,15 +3,15 @@
 // The site of a request (#325). With sites/, a site's routes are under
 // /api/sites/<id>/; with one site, under /api/ as they always were. This sets
 // the site's configuration and buckets for the routes, and checks that the
-// user can write to its repository: at first use, then about once an hour.
-// Someone who loses write access to a site can't use it any more; when no
-// site is left, they're logged out.
+// user may use it (write access to its repository, or membership of its team):
+// at first use, then about once an hour. Someone who loses access to a site
+// can't use it any more; when no site is left, they're logged out.
 
 import type { Context, MiddlewareHandler } from "hono";
 import type { SiteEntry } from "../../shared/config/deployment";
 import type { AppEnv } from "../app";
 import { clearCookie, SESSION_COOKIE } from "./cookies";
-import { canWrite, type RepoPermission, repoPermission } from "./access";
+import { accessToSite, type SiteAccess } from "./access";
 import { log } from "./log";
 import { destroySession, getUserToken, saveSiteAccess, SessionExpiredError, siteAccess } from "../session";
 
@@ -62,52 +62,61 @@ export function useSite(): MiddlewareHandler<AppEnv> {
 }
 
 /**
- * Checks the session's write access to a site when it's due: at first use (a
- * site the user didn't have at sign-in), then about once an hour. Returns the
+ * Checks the session's access to a site when it's due: at first use (a site
+ * the user didn't have at sign-in), then about once an hour. Returns the
  * answer refusing the request, or null. `quiet`: a site that's lost or can't
  * be checked doesn't refuse the request (the user's other sites go on), and a
- * site the user doesn't have is checked too, and given if they can write for it.
+ * site the user doesn't have is checked too, and given if they may use it.
  */
 async function checkAccess(c: Context<AppEnv>, entry: SiteEntry, quiet: boolean): Promise<Response | null> {
   const session = c.get("session");
   const checked = siteAccess(session, entry.id, c.get("deployment").multi);
   if (checked !== undefined && Date.now() - checked <= ACCESS_RECHECK) return null;
-  let permission: RepoPermission | null;
+  let access: SiteAccess;
   try {
-    permission = await repoPermission(await getUserToken(c), entry.config, session.login);
+    const answer = await accessToSite(c.env, await getUserToken(c), entry.config, session.login);
+    access = answer.access;
+    if (access === "misconfigured") log({ rid: c.get("requestId"), event: "team_access_misconfigured", site: entry.id, error: answer.reason });
   } catch (err) {
     if (!(err instanceof SessionExpiredError)) throw err;
     return unauthenticated(c);
   }
-  // A site the user didn't have (e.g. the app was installed on its repository since): theirs now if they can write for it.
+  // A site the user didn't have (e.g. the app was installed on its repository since): theirs now if they may use it.
   if (checked === undefined && quiet) {
-    if (canWrite(permission)) await saveSiteAccess(c, entry.id, Date.now());
+    if (access === "allowed") await saveSiteAccess(c, entry.id, Date.now());
     return null;
   }
-  const { owner, repo } = entry.config.github;
-  if (permission === null) {
+  const { owner, repo, team } = entry.config.github;
+  if (access === "unknown") {
     // GitHub can't tell now: a site used before goes on, and is checked again later.
     return checked === undefined ? c.json({ error: "github", message: "GitHub didn't answer. Try again." }, 503) : null;
   }
-  if (canWrite(permission)) {
+  if (access === "misconfigured") {
+    // Fail closed, but keep the site in the session: it works again once an admin fixes the team or the app's permission.
+    return quiet
+      ? null
+      : c.json({ error: "team_setup", message: `Access through the team ${owner}/${team} can't be checked. Ask an admin to check the team and the GitHub App's permissions.` }, 403);
+  }
+  if (access === "allowed") {
     await saveSiteAccess(c, entry.id, Date.now());
     return null;
   }
+  const what = team ? `You're no longer a member of the team ${owner}/${team}` : `You no longer have write access to ${owner}/${repo}`;
   const left = await saveSiteAccess(c, entry.id, null);
   log({ rid: c.get("requestId"), event: "site_no_access", uid: session.uid, site: entry.id });
   if (!left) {
     await destroySession(c, c.get("session"));
     log({ rid: c.get("requestId"), event: "session_ended_no_access", uid: session.uid });
     c.header("Set-Cookie", clearCookie(SESSION_COOKIE));
-    return c.json({ error: "not_allowed", message: `You no longer have write access to ${owner}/${repo}.` }, 401);
+    return c.json({ error: "not_allowed", message: `${what}.` }, 401);
   }
-  return quiet ? null : c.json({ error: "not_allowed", message: `You don't have write access to ${owner}/${repo}.` }, 403);
+  return quiet ? null : c.json({ error: "not_allowed", message: team ? `You're not a member of the team ${owner}/${team}.` : `You don't have write access to ${owner}/${repo}.` }, 403);
 }
 
 /**
  * For /api/me, when the app loads: checks the session's sites that are due
  * (lost ones are dropped; with none left, the user is logged out), and the
- * deployment's other sites, which the user gets if they can write for them now.
+ * deployment's other sites, which the user gets if they may use them now.
  */
 export function checkSites(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

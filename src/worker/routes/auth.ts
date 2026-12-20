@@ -11,7 +11,7 @@ import { Hono, type Context } from "hono";
 import type { AppEnv } from "../app";
 import { clearCookie, OAUTH_COOKIE, readCookie, serializeCookie, SESSION_COOKIE } from "../lib/cookies";
 import { randomToken, safeEqual, sha256Base64Url } from "../lib/crypto";
-import { canWrite, forgetMembersWithout, repoPermission } from "../lib/access";
+import { forgetMembersWithout, accessToSite } from "../lib/access";
 import { exchangeCode, getAuthenticatedUser, revokeToken } from "../lib/github";
 import { log, logError } from "../lib/log";
 import { createSession, destroySession, readSession } from "../session";
@@ -19,7 +19,7 @@ import { createSession, destroySession, readSession } from "../session";
 const STATE_TTL_SECONDS = 600;
 
 /** Login error codes, shown by the SPA as `/?login_error=<code>`. */
-export type LoginError = "state" | "denied" | "not_allowed" | "github" | "rate_limited";
+export type LoginError = "state" | "denied" | "not_allowed" | "team_setup" | "github" | "rate_limited";
 
 const oauthStateKey = (stateHash: string) => `oauth:${stateHash}`;
 
@@ -103,15 +103,20 @@ auth.get("/callback", async (c) => {
     return redirectWithError(c, "github");
   }
 
-  // Who may log in: everyone with write access to a site's repository. They get the sites they can write for.
+  // Who may log in: everyone with write access to a site's repository, or the members of its team when it has one.
+  // They get the sites they may use.
   const sites = c.get("deployment").sites;
-  const permissions = await Promise.all(sites.map((s) => repoPermission(tokens.accessToken, s.config, user.login)));
-  const allowed = sites.filter((_, i) => canWrite(permissions[i]!));
+  const answers = await Promise.all(sites.map((s) => accessToSite(c.env, tokens.accessToken, s.config, user.login)));
+  const allowed = sites.filter((_, i) => answers[i]!.access === "allowed");
+  answers.forEach((a, i) => {
+    if (a.access === "misconfigured") log({ rid, event: "team_access_misconfigured", site: sites[i]!.id, error: a.reason });
+  });
   if (!allowed.length) {
-    const unknown = permissions.includes(null);
-    log({ rid, event: unknown ? "login_access_unknown" : "login_rejected_not_allowed", uid: user.id });
+    // Fail closed: a team that can't be checked lets nobody in, with a message for an admin.
+    const problem = answers.some((a) => a.access === "misconfigured") ? "team_setup" : answers.some((a) => a.access === "unknown") ? "github" : "not_allowed";
+    log({ rid, event: problem === "not_allowed" ? "login_rejected_not_allowed" : "login_access_unknown", uid: user.id });
     c.executionCtx.waitUntil(revokeToken({ ...credentials, accessToken: tokens.accessToken }).catch(() => undefined));
-    return redirectWithError(c, unknown ? "github" : "not_allowed");
+    return redirectWithError(c, problem);
   }
 
   // A previous session in this browser is replaced (session fixation).
