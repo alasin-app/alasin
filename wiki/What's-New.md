@@ -1,5 +1,9 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.18.1 (20 December 2026)
+
+- **Locations stay private in GIFs too.** An animated GIF keeps its animation but loses its metadata when it's added, so a location saved in it by a photo editor never reaches the site.
+
 ## 1.18.0 (20 December 2026)
 
 - **Access through a GitHub team.** When the site's repository belongs to an organisation, you can name a team whose members may use the site, and nobody else. Manage editors by adding and removing them in the team on GitHub; *Users* shows the team's members and links to the team.

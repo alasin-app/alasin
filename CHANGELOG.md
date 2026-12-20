@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.18.1](https://github.com/alasin-app/alasin/compare/v1.18.0...v1.18.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **security:** a pending change can't take a draft's ID ([#543](https://github.com/alasin-app/alasin/issues/543)) ([#552](https://github.com/alasin-app/alasin/issues/552)) ([05df802](https://github.com/alasin-app/alasin/commit/05df80289f5fcbd41b1ada83aaee9f158bcb2b4c))
+* **security:** production deploys only an existing release tag ([#548](https://github.com/alasin-app/alasin/issues/548)) ([#557](https://github.com/alasin-app/alasin/issues/557)) ([e01475c](https://github.com/alasin-app/alasin/commit/e01475c241ea849fe4861dc7d6b47cb68118359f))
+* **security:** refuse GPS in XMP and remove a GIF's metadata ([#546](https://github.com/alasin-app/alasin/issues/546)) ([#555](https://github.com/alasin-app/alasin/issues/555)) ([28cabc9](https://github.com/alasin-app/alasin/commit/28cabc9050f3feccf822a1903eb4461f1bab5d62))
+* **security:** serve draft and Bin files by their extension's type ([#545](https://github.com/alasin-app/alasin/issues/545)) ([#554](https://github.com/alasin-app/alasin/issues/554)) ([27dd2b3](https://github.com/alasin-app/alasin/commit/27dd2b30ffec8861fa8a0e6effb4c92c863bc383))
+* **security:** the Media Bin never overwrites what appears meanwhile ([#544](https://github.com/alasin-app/alasin/issues/544)) ([#553](https://github.com/alasin-app/alasin/issues/553)) ([6bc21d8](https://github.com/alasin-app/alasin/commit/6bc21d8a5b0d189333239b600433d5fb90a05fd3))
+* **security:** the Worker refuses to delete media the content uses ([#547](https://github.com/alasin-app/alasin/issues/547)) ([#556](https://github.com/alasin-app/alasin/issues/556)) ([7cadaeb](https://github.com/alasin-app/alasin/commit/7cadaeb467646868cccff89646d0ebf1100c8865))
+
 ## [1.18.0](https://github.com/alasin-app/alasin/compare/v1.17.0...v1.18.0) (2026-12-20)
 
 
