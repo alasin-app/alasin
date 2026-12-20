@@ -18,7 +18,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import { groupImages } from "../../shared/media-library";
-import { inlineDisposition } from "../lib/publish-media";
+import { storedFileResponse } from "../lib/stored-file";
 import type { AppEnv } from "../app";
 import { ATTACHMENT } from "../../shared/file-types";
 import { attachmentKey, IMAGE, inside, safe } from "./library";
@@ -123,15 +123,7 @@ mediaBin.get("/file", async (c) => {
   if (!safe(key) || !(IMAGE.test(key) || file)) return c.json({ error: "not_found", message: "No such file." }, 404);
   const object = await c.var.drafts.get(MEDIA_BIN + key);
   if (!object) return c.json({ error: "not_found", message: "No such file." }, 404);
-  return new Response(object.body, {
-    headers: {
-      "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
-      "Content-Length": String(object.size),
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": file ? inlineDisposition(key) : "inline",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return storedFileResponse(object, key) ?? c.json({ error: "not_found", message: "No such file." }, 404);
 });
 
 mediaBin.post("/delete", async (c) => {
