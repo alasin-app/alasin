@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# OpenSSF Scorecard: checks the repository's security practices (pinned
+# actions, token permissions, branch protection, dependency updates, code
+# scanning) and reports them in code scanning (Security → Code scanning) and on
+# the README badge. Scheduled and branch_protection_rule runs start only from
+# the default branch (main); workflow_dispatch runs it by hand.
+#
+# SCORECARD_TOKEN is a fine-grained token with read-only Administration on
+# this repository, so the Branch-Protection check can read the rulesets in
+# full; without it the check falls back to GITHUB_TOKEN and reads them only
+# partly. It's safe here: the workflow never runs on pull requests.
+#
+# publish_results requires: no top-level env or defaults, a GitHub-hosted
+# runner, and only approved actions in the job.
+name: Scorecard
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 1"
+  branch_protection_rule:
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: scorecard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write # upload the SARIF to code scanning
+      id-token: write # publish the results (badge, Scorecard API)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          repo_token: ${{ secrets.SCORECARD_TOKEN || github.token }}
+          publish_results: true
+      # The same codeql-action commit as codeql.yml, so Dependabot updates them together.
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results.sarif
