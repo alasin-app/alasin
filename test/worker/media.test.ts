@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseConfig } from "../../src/shared/config/schema";
 import { ulid } from "../../src/shared/ulid";
 import { ALLOWED_USER, APP_URL, testConfig } from "../fixtures";
-import { gif, jpeg, png, svg, webp } from "../images";
+import { gif, jpeg, png, svg, webp, xmpPacket } from "../images";
 import { call, type FakeGitHub, fakeGitHub, login } from "./helpers";
 
 let gh: FakeGitHub;
@@ -71,6 +71,9 @@ describe("draft media", () => {
       ["a.jpg", jpeg({ gps: true }), "image/jpeg"],
       ["b.png", png({ gps: true }), "image/png"],
       ["c.webp", webp({ gps: true }), "image/webp"],
+      // XMP, as written by photo editors (#546).
+      ["d.jpg", jpeg({ xmp: xmpPacket(true) }), "image/jpeg"],
+      ["e.gif", gif({ xmp: xmpPacket(true) }), "image/gif"],
     ] as const) {
       const res = await upload(id, file, bytes, type);
       expect(res.status).toBe(422);
@@ -120,6 +123,7 @@ describe("draft media", () => {
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
     expect((await call(`/api/draft-media/${id}/a.png`)).status).toBe(401);
     expect((await call(`/api/draft-media/${id}/missing.png`, { cookie })).status).toBe(404);
   });

@@ -26,7 +26,7 @@ Running the app locally, a test environment and the code's layout: see [Developm
 - Promote `dev` to `main` with a PR merged as a **merge commit, not a squash**, so every conventional commit reaches `main` and the changelog.
 - **Hotfixes:** a `fix/…` branch from `main`, PR into `main`, release, then merge `main` back into `dev`.
 - After each release, merge `main` back into `dev`.
-- Don't commit directly to `dev` or `main`. (While the repository is private on GitHub's Free plan this is a convention; branch protection is enabled once it's public.)
+- **`dev` and `main` change only through pull requests**, enforced by the repository's rulesets: no direct pushes, force pushes or deleting them. Into `dev`, the checks `check`, `skeleton`, `codeql` and `pr-title` must pass. `main` requires no checks, because the release PR gets none (release-please opens it with the workflow token, which starts no workflows); the PR from `dev` and hotfix PRs still run them. No approval is needed. Admins can merge a pull request without waiting for its checks, but can't push directly either.
 
 ## Pull request titles
 
@@ -82,7 +82,8 @@ If you run a deployment, list its identifying terms in `.local/denylist` (gitign
 - All user-visible text goes through `t()` in `src/web/lib/i18n.ts`, in English and Finnish.
 - New `alasin.toml` options go in `src/shared/config/schema.ts` with a description and in `alasin.example.toml`; then run `npm run docs:config`, which updates [Configuration](wiki/Configuration.md).
 - Dependencies must have MIT-compatible licences (MIT, BSD, Apache-2.0, ISC) and are pinned exactly.
-- Security-relevant behaviour gets a test (see `test/worker`).
+- Install scripts run only for the versions listed in `allowScripts` in `package.json`. When an update brings a new version of one (e.g. `workerd` with `wrangler`), CI fails until it's reviewed: read its script (`npm install-scripts ls` names it), then update its entry.
+- Security-relevant behaviour gets a test (see `test/worker`), and the change updates its row in the [Security Model](wiki/Security-Model.md) in the same pull request.
 - Things only a person on a real device can check are manual checks: see *Manual tests* below.
 - A change that users or operators notice updates the documentation in the same pull request, and lists the pages under *Documentation* in the pull request: see *Documentation* below.
 

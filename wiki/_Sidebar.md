@@ -14,6 +14,7 @@
 - [Configuration](Configuration.md)
 - [Configuration Files](Configuration-Files.md)
 - [Security](Security.md)
+- [Security Practices](Security-Practices.md)
 - [Troubleshooting](Troubleshooting.md)
 
 ### Developing and testing
@@ -21,3 +22,4 @@
 - [Development](Development.md)
 - [Test Environment](Test-Environment.md)
 - [Testing](Testing.md)
+- [Security Model](Security-Model.md)
