@@ -53,7 +53,7 @@ Tick a check when it passes. For a failure, add a sub-issue (*Sub-issues* → *C
 - [ ] **2.8 Gallery**: Select several photos at once: a gallery shortcode block with all of them
 - [ ] **2.9 iOS photos**: 2.7 and 2.8 on iOS (HEIC from the library is converted by iOS; WebP sizes come from the bundled encoder)
 - [ ] **2.10 Cover picker**: Cover image → choose another photo of the draft, or *No cover image*
-- [ ] **2.11 No GPS**: Download a draft image (`/api/draft-media/…`) and check it has no location metadata
+- [ ] **2.11 No GPS**: Download a draft image (`/api/draft-media/…`) and check it has no location metadata. Also add an animated GIF that has a location in its XMP (e.g. `exiftool -XMP:GPSLatitude=60 -XMP:GPSLongitude=24 a.gif`): it still animates, and the downloaded copy has no XMP
 - [ ] **2.12 Drafts bucket**: The drafts bucket has `<draftId>/<name>.jpg` and `<name>-<width>.webp` files; the public media bucket is unchanged
 - [ ] **2.13 Live formatting**: Headings, bold, italic, links, lists and quotes show formatted; their Markdown markers appear only where the cursor is
 - [ ] **2.14 Line breaks**: In rich text, Enter starts a new line that also shows as its own line on the site, Enter twice a new paragraph; no Shift+Enter needed. Select pasted lines (e.g. a poem) and tap Quote: lines stay lines, stanzas stay apart; tap Quote again to remove it
