@@ -8,6 +8,6 @@
 
 Secrets are rotated by hand when Alasin reminds you: see [Housekeeping](Housekeeping.md#rotating-secrets).
 
-How security is handled (the standard Alasin follows, how changes are checked, and what you can do): [Security Practices](Security-Practices.md).
+How security is handled (the standard Alasin follows, how changes are checked, and what you can do): [Security Practices](Security-Practices.md). Every rule, mapped to the standard and to its tests: [Security Model](Security-Model.md).
 
 Report vulnerabilities as described in [SECURITY.md](https://github.com/alasin-app/alasin/blob/main/SECURITY.md), not in public issues.

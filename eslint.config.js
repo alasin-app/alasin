@@ -19,6 +19,15 @@ export default tseslint.config(
   {
     files: ["src/web/**"],
     languageOptions: { globals: { ...globals.browser } },
+    rules: {
+      // Text reaches the page only through Preact, which escapes it: no HTML strings (Security Model).
+      "no-restricted-syntax": [
+        "error",
+        { selector: "MemberExpression[property.name=/^(innerHTML|outerHTML)$/]", message: "Build elements with Preact instead of setting HTML." },
+        { selector: "CallExpression[callee.property.name='insertAdjacentHTML']", message: "Build elements with Preact instead of inserting HTML." },
+        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: "Build elements with Preact instead of setting HTML." },
+      ],
+    },
   },
   {
     files: ["src/web/**", "src/worker/**", "src/shared/**"],

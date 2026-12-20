@@ -2,7 +2,7 @@ Alasin can commit to your site's repository and write to the bucket that serves 
 
 ## The standard
 
-Alasin follows **OWASP ASVS 5.0, Level 2**, a widely used standard for web applications that handle sensitive data. It covers sign-in and sessions, access control, input and file handling, the browser, secrets and the supply chain. Each change is measured against it.
+Alasin follows **OWASP ASVS 5.0, Level 2**, a widely used standard for web applications that handle sensitive data. It covers sign-in and sessions, access control, input and file handling, the browser, secrets and the supply chain. Each change is measured against it; the [Security Model](Security-Model.md) lists every rule with its requirements and tests.
 
 ## Principles
 
