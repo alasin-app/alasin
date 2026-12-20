@@ -1,5 +1,9 @@
 The new and improved features in each Alasin release, newest first. To get them on your site, see [Updating](Updating.md); for every change in detail, including upgrade steps, see the [release notes](https://github.com/alasin-app/alasin/releases).
 
+## 1.19.0 (20 December 2026)
+
+- **Signed releases.** Each new release tag is signed, so you can check that the version you're about to deploy really is an Alasin release. *Updating* shows the one command to run.
+
 ## 1.18.1 (20 December 2026)
 
 - **Locations stay private in GIFs too.** An animated GIF keeps its animation but loses its metadata when it's added, so a location saved in it by a photo editor never reaches the site.
