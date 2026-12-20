@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   alreadyDeployedWarning,
   BUILD_TRIGGERS,
+  buildPathExcludes,
   cloudflareName,
   type Existing,
   hasSampleContent,
@@ -13,6 +14,7 @@ import {
   planLines,
   previewUrl,
   r2DevUrl,
+  samePaths,
   sampleTarget,
   siteItems,
   siteWorkerName,
@@ -203,6 +205,20 @@ describe("creating a site", () => {
     const [prod, preview] = BUILD_TRIGGERS;
     expect(prod).toMatchObject({ branch_includes: ["main"], deploy_command: "npx wrangler deploy", branch: "main" });
     expect(preview).toMatchObject({ branch_includes: ["*"], branch_excludes: ["main"], deploy_command: "npx wrangler versions upload", branch: "dev" });
+  });
+
+  it("builds skip commits that change only the drafts, archive and Bin folders (#530)", () => {
+    const folders = (drafts: string, archive: string, bin: string) => ({ drafts: { dir: drafts }, archive: { dir: archive }, bin: { dir: bin } });
+    expect(buildPathExcludes([folders("drafts", "archive", "bin")])).toEqual(["drafts/*", "archive/*", "bin/*"]);
+    // Production and dev: each folder once, a dev-only one added.
+    expect(buildPathExcludes([folders("drafts", "archive", "bin"), folders("drafts", "old/archive", "bin")])).toEqual(["drafts/*", "archive/*", "bin/*", "old/archive/*"]);
+  });
+
+  it("compares path lists in any order, a missing one never equal", () => {
+    expect(samePaths(["bin/*", "drafts/*"], ["drafts/*", "bin/*"])).toBe(true);
+    expect(samePaths(["drafts/*"], ["drafts/*", "bin/*"])).toBe(false);
+    expect(samePaths(undefined, [])).toBe(false);
+    expect(samePaths([], [])).toBe(true);
   });
 
   it("looks for a host's zone from the most specific name", () => {

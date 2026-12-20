@@ -32,6 +32,8 @@ import { DEPLOYMENTS, repoRoot } from "./lib/args";
 import { capture } from "./lib/proc";
 import {
   alreadyDeployedWarning,
+  buildPathExcludes,
+  type ContentFolders,
   type Environment,
   type Existing,
   hasSampleContent,
@@ -45,6 +47,7 @@ import {
   planLines,
   previewUrl,
   r2DevUrl,
+  samePaths,
   sampleTarget,
   type SiteState,
   siteItems,
@@ -53,7 +56,9 @@ import {
 } from "./lib/create-site";
 import { accountId, cloudflareApi, deleteObject, hostnameInUse, listObjects, zoneFor } from "./lib/cloudflare-api";
 import { creditsPage, jpegSize, missingVariants, type SampleFile, sampleUploads } from "./lib/sample-content";
-import { attachDomain, type BuildToken, connectBuilds, createPlaceholderWorker } from "./lib/site-worker";
+import { attachDomain, type BuildToken, connectBuilds, createPlaceholderWorker, setBuildPathExcludes } from "./lib/site-worker";
+import { loadDeployment } from "./lib/config";
+import { configSchema } from "../src/shared/config/schema";
 import { siteConfigFor } from "./lib/site-config";
 import { removalLines, removalSteps, type RemoveMode } from "./lib/removal";
 import { canDeleteRepos, DELETE_REPO_SCOPE, removeSite } from "./lib/site-removal";
@@ -564,6 +569,25 @@ async function resetDev(state: SiteState, plan: PlannedItem[]) {
   info(`Reload the ${state.test ? "test" : "dev"} app: its lists are read again from the reset branch.`);
 }
 
+/**
+ * The drafts, archive and Bin folders the site Worker's builds skip (#530):
+ * from the site's alasin.toml (production and [env.dev]) once create-site
+ * has written it, the config's defaults before that.
+ */
+function sitePathExcludes(state: SiteState): string[] {
+  const path = join(repoRoot, DEPLOYMENTS, state.repo, "alasin.toml");
+  const shape = configSchema.shape;
+  const defaults: ContentFolders = { drafts: shape.drafts.parse(undefined), archive: shape.archive.parse(undefined), bin: shape.bin.parse(undefined) };
+  if (!existsSync(path)) return buildPathExcludes([defaults]);
+  try {
+    const envs = state.environments.includes("dev") ? [undefined, "dev"] : [undefined];
+    return buildPathExcludes(envs.flatMap((env) => loadDeployment(path, env).sites.map((s) => s.config)));
+  } catch (err) {
+    warn(`${relative(process.cwd(), path)} couldn't be read (${(err as Error).message.split("\n")[0]}): the builds skip the default folders.`);
+    return buildPathExcludes([defaults]);
+  }
+}
+
 async function create(state: SiteState, plan: PlannedItem[]) {
   const made = (key: string) => {
     if (!state.created.includes(key)) state.created.push(key);
@@ -623,15 +647,30 @@ async function create(state: SiteState, plan: PlannedItem[]) {
     ok(`${worker.name}: served at https://${siteDomain.name}/`);
   }
   const buildsKey = `builds:${worker.name}`;
+  const pathExcludes = sitePathExcludes(state);
   if (mine(worker) && mine(repo) && !state.created.includes(buildsKey)) {
-    const builds = await connectBuilds(worker.name, repo.name, chooseBuildToken);
+    const builds = await connectBuilds(worker.name, repo.name, pathExcludes, chooseBuildToken);
+    state.buildPathExcludes = pathExcludes;
     made(buildsKey);
     ok(`${repo.name} connected with Workers Builds: main → production, other branches → previews`);
+    info(`  A commit that changes only ${pathExcludes.join(", ")} doesn't start a build.`);
     for (const b of builds) info(`  build of ${b.branch} started (${b.build})`);
     info("  Follow them in the dashboard: Workers & Pages → the site Worker → Deployments / Builds.");
     info("  If they fail right after Initializing with \"The build token … has been deleted or rolled\", choose or create another");
     info("  under Settings → Builds → API token and retry the builds there.");
-  } else if (state.created.includes(buildsKey)) ok(`${worker.name}: connected with Workers Builds (to connect again, e.g. with another build token, remove "${buildsKey}" from create-site.json)`);
+  } else if (state.created.includes(buildsKey)) {
+    ok(`${worker.name}: connected with Workers Builds (to connect again, e.g. with another build token, remove "${buildsKey}" from create-site.json)`);
+    if (samePaths(state.buildPathExcludes, pathExcludes)) ok(`${worker.name}: commits that change only ${pathExcludes.join(", ")} don't start a build`);
+    else if (!process.env.CLOUDFLARE_BUILDS_TOKEN) {
+      warn(`${worker.name}: commits that change only ${pathExcludes.join(", ")} still start a build. Setting that needs CLOUDFLARE_BUILDS_TOKEN.`);
+      info("  Set it (New Site, step 3) and run create-site again, or set Build watch paths → Exclude paths in the dashboard.");
+    } else {
+      const changed = await setBuildPathExcludes(worker.name, pathExcludes);
+      state.buildPathExcludes = pathExcludes;
+      writeState(state);
+      ok(`${worker.name}: commits that change only ${pathExcludes.join(", ")} no longer start a build${changed.length ? ` (set on ${changed.join(" and ")})` : ""}`);
+    }
+  }
   if (state.environments.includes("dev") && state.created.includes(buildsKey) && !state.devSiteUrl) {
     const { subdomain } = await cloudflareApi<{ subdomain: string }>(`/accounts/${accountId()}/workers/subdomain`);
     state.devSiteUrl = previewUrl(worker.name, "dev", subdomain);
