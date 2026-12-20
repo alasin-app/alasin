@@ -37,7 +37,7 @@ One Alasin deployment can serve several Hugo sites: one address to sign in to, a
 
 ## Access
 
-Everyone with write access to a site's repository can use that site, as with one site. At sign-in, Alasin asks GitHub about every site, and someone who can write for none of them can't sign in. A site someone gets access to later appears the first time they open it, or at their next sign-in. Each site's access is checked again about once an hour; someone who loses it can't use that site any more, and when they have no site left, they're logged out. See [Users and Access](Users-and-Access.md).
+Everyone with write access to a site's repository can use that site, as with one site. At sign-in, Alasin asks GitHub about every site, and someone who can write for none of them can't sign in. A site someone gets access to later appears the first time they open it, or at their next sign-in. Each site's access is checked again about once an hour; someone who loses it can't use that site any more, and when they have no site left, they're logged out. When the repositories belong to an organisation, a team set with `[github] team` in `alasin.toml` (or in some sites' files) can give access to the sites instead; give the team Write on each of their repositories. See [Users and Access](Users-and-Access.md).
 
 ## Removing a site
 

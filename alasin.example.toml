@@ -149,6 +149,14 @@ client_id = "Iv23liAbCdEfGhIjKlMn"
 # Type: integer. Example: 12345678
 # installation_id = 12345678
 
+# Only for a repository owned by an organisation: the slug of a team (as in the
+# team's URL) whose members may use the site. When set, team membership is what
+# gives access, in place of write access to the repository: other people with
+# write access can't log in. The team needs Write on the repository, and the
+# GitHub App the organisation permission "Members: read" (npm run setup checks
+# both). Type: string. Optional. Example: "editors"
+# team = "editors"
+
 
 # -----------------------------------------------------------------------------
 # [media] - the site's existing PUBLIC image bucket (binding MEDIA in wrangler.toml).

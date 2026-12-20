@@ -6,7 +6,7 @@ import { rememberReturnPath } from "../lib/router";
 import { settings } from "../lib/settings";
 import { EnvBadge } from "./Shell";
 
-const ERRORS = ["state", "denied", "not_allowed", "github", "rate_limited"] as const;
+const ERRORS = ["state", "denied", "not_allowed", "team_setup", "github", "rate_limited"] as const;
 
 export function Login() {
   useLanguage();

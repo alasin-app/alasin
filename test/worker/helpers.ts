@@ -76,7 +76,24 @@ export interface FakeGitHub {
   repo: FakeRepo;
   /** More site repositories, for deployments with sites (REST only; GraphQL goes to `repo`). */
   others: FakeRepo[];
+  /** The organisation owning the repositories, for sites with a team (#505). */
+  org: FakeOrg;
 }
+
+export interface FakeOrg {
+  /** Whether the app is installed on the organisation. */
+  installed: boolean;
+  /** Whether the installation has the organisation permission Members: read. */
+  membersRead: boolean;
+  /** Teams by slug: their members by login. */
+  teams: Map<string, Map<string, { id: number; role: "member" | "maintainer"; state: "active" | "pending" }>>;
+  /** Installation tokens created. */
+  tokens: number;
+  /** Answer every team request with this status (e.g. 502), when set. */
+  failWith?: number;
+}
+
+const ORG_TOKEN = "ghs_orginstallationtoken00";
 
 /** Replaces global fetch with a fake GitHub (OAuth, /user, token revocation, avatars). */
 export function fakeGitHub(): FakeGitHub {
@@ -90,6 +107,7 @@ export function fakeGitHub(): FakeGitHub {
     profiles: new Map(),
     repo: new FakeRepo("example-owner", "example-site", "main"),
     others: [],
+    org: { installed: true, membersRead: true, teams: new Map(), tokens: 0 },
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
     const req = new Request(input, init);
@@ -120,6 +138,8 @@ export function fakeGitHub(): FakeGitHub {
       gh.avatars.push(url.href);
       return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { headers: { "Content-Type": "image/png", "Content-Length": "4", ETag: '"avatar-v1"' } });
     }
+    const org = await orgResponse(gh.org, req, url);
+    if (org) return org;
     for (const repo of [gh.repo, ...gh.others]) {
       const repoResponse = await repo.handle(req);
       if (repoResponse) return repoResponse;
@@ -127,6 +147,56 @@ export function fakeGitHub(): FakeGitHub {
     throw new Error(`unexpected fetch in test: ${req.method} ${url.href}`);
   });
   return gh;
+}
+
+/** The organisation's endpoints for team access: its installation, installation tokens, teams and memberships. */
+async function orgResponse(org: FakeOrg, req: Request, url: URL): Promise<Response | null> {
+  if (url.hostname !== "api.github.com") return null;
+  const auth = req.headers.get("Authorization") ?? "";
+  if (/^\/orgs\/[^/]+\/installation$/.test(url.pathname)) {
+    if (!auth.startsWith("Bearer eyJ")) return new Response("{}", { status: 401 });
+    return org.installed ? Response.json({ id: 99 }) : new Response("{}", { status: 404 });
+  }
+  if (url.pathname === "/app/installations/99/access_tokens" && req.method === "POST") {
+    const body = (await req.json()) as { permissions?: Record<string, string> };
+    if (body.permissions?.members !== "read" || Object.keys(body.permissions).length !== 1) return new Response("{}", { status: 400 });
+    if (!org.membersRead) return Response.json({ message: "The permissions requested are not granted to this installation." }, { status: 422 });
+    org.tokens++;
+    return Response.json({ token: ORG_TOKEN, expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() }, { status: 201 });
+  }
+  const m = /^\/orgs\/[^/]+\/teams\/([^/]+)(\/members|\/memberships\/([^/]+))?$/.exec(url.pathname);
+  if (!m) return null;
+  if (auth !== `Bearer ${ORG_TOKEN}`) return new Response("{}", { status: 401 });
+  if (org.failWith) return new Response("{}", { status: org.failWith });
+  const team = org.teams.get(decodeURIComponent(m[1]!));
+  if (!team) return new Response("{}", { status: 404 });
+  if (!m[2]) return Response.json({ slug: m[1] });
+  if (!org.membersRead) return new Response("{}", { status: 403 });
+  if (m[3]) {
+    const member = team.get(decodeURIComponent(m[3]));
+    return member ? Response.json({ state: member.state, role: member.role }) : new Response("{}", { status: 404 });
+  }
+  const role = url.searchParams.get("role");
+  return Response.json(
+    [...team]
+      .filter(([, u]) => u.state === "active" && (!role || role === "all" || u.role === role))
+      .map(([login, u]) => ({ login, id: u.id, type: "User" })),
+  );
+}
+
+let privateKey: Promise<string> | undefined;
+/** A real RSA private key (PKCS#8 PEM) for the app's JWTs, made once. */
+export function testPrivateKey(): Promise<string> {
+  privateKey ??= (async () => {
+    const pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+    return `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...der)).replace(/.{64}/g, "$&\n")}\n-----END PRIVATE KEY-----\n`;
+  })();
+  return privateKey;
 }
 
 export function getSetCookies(res: Response): string[] {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // GitHub helpers for setup: username → ID lookup, the App Manifest flow
-// (creates the GitHub App with the right permissions in one click), and
-// finding the app's installation on the site repository.
+// (creates the GitHub App with the right permissions in one click), finding
+// the app's installation on the site repository, and checking a site's team.
 
 import { createPrivateKey, createSign, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const API = "https://api.github.com";
 const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Alasin-setup" };
@@ -60,6 +60,8 @@ export async function createAppWithManifest(opts: {
   appUrl: string;
   callbackUrls: string[];
   organization?: string;
+  /** Ask for the organisation permission Members: read, for sites with a team (#505). */
+  members?: boolean;
   log: (msg: string) => void;
 }): Promise<CreatedApp> {
   const state = randomBytes(24).toString("hex");
@@ -81,7 +83,7 @@ export async function createAppWithManifest(opts: {
           request_oauth_on_install: false,
           setup_on_update: false,
           hook_attributes: { url: opts.appUrl, active: false },
-          default_permissions: { contents: "write", metadata: "read" },
+          default_permissions: { contents: "write", metadata: "read", ...(opts.members ? { members: "read" } : {}) },
           default_events: [],
         };
         const action = opts.organization
@@ -154,4 +156,44 @@ export async function findInstallation(appId: number, privateKey: string, owner:
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GitHub returned ${res.status} looking up the installation`);
   return ((await res.json()) as { id: number }).id;
+}
+
+/** `gh api` with the operator's own login; null if gh isn't there or GitHub refuses (the status in `error`). */
+function ghApi(path: string, jq: string, accept?: string): { out: string } | { error: string } {
+  const args = ["api", path, "--jq", jq, ...(accept ? ["-H", `Accept: ${accept}`] : [])];
+  const r = spawnSync("gh", args, { encoding: "utf8" });
+  if (r.error) return { error: "gh-missing" };
+  if (r.status !== 0) return { error: /HTTP (\d{3})/.exec(r.stderr)?.[1] ?? (r.stderr.trim() || "failed") };
+  return { out: r.stdout.trim() };
+}
+
+/**
+ * What's wrong with a site's team (#505), as steps to fix it; empty when the
+ * team exists, has Write on the repository and the app's installation has
+ * Members: read. Asked with the GitHub CLI's login (an organisation owner can
+ * see all three). `unchecked`: what couldn't be checked, and why.
+ */
+export function teamProblems(owner: string, repo: string, team: string, appId: number): { problems: string[]; unchecked: string[] } {
+  const problems: string[] = [];
+  const unchecked: string[] = [];
+  const found = ghApi(`orgs/${owner}/teams/${team}`, ".slug");
+  if ("error" in found) {
+    if (found.error === "gh-missing") return { problems, unchecked: ["the GitHub CLI (gh) isn't installed: check the team, its Write access and the app's Members: read permission by hand"] };
+    if (found.error === "404") problems.push(`The organisation ${owner} has no team "${team}" (or you can't see it): create it, or set github.team to the slug in the team's URL.`);
+    else unchecked.push(`the team (GitHub answered ${found.error}; is \`gh auth status\` logged in as an owner of ${owner}?)`);
+  } else {
+    const access = ghApi(`orgs/${owner}/teams/${team}/repos/${owner}/${repo}`, ".permissions.push", "application/vnd.github.v3.repository+json");
+    if ("error" in access && access.error === "404") problems.push(`The team ${owner}/${team} has no access to ${owner}/${repo}: in the repository's Settings → Collaborators and teams, add the team with the Write role.`);
+    else if ("error" in access) unchecked.push(`the team's access to ${owner}/${repo} (GitHub answered ${access.error})`);
+    else if (access.out !== "true") problems.push(`The team ${owner}/${team} can't push to ${owner}/${repo}: give it the Write role (or higher) in the repository's Settings → Collaborators and teams.`);
+  }
+  const installed = ghApi(`orgs/${owner}/installations`, `.installations[] | select(.app_id == ${appId}) | .permissions.members // "none"`);
+  if ("error" in installed) unchecked.push(`the app's permissions on ${owner} (GitHub answered ${installed.error}; only the organisation's owners can see them)`);
+  else if (!installed.out) problems.push(`The GitHub App isn't installed on the organisation ${owner}.`);
+  else if (installed.out === "none") {
+    problems.push(
+      `The GitHub App's installation on ${owner} lacks the organisation permission Members: read. In the app's settings (Permissions & events → Organization permissions → Members), choose Read-only and save; then approve the new permission on the installation (${owner}'s Settings → GitHub Apps → the app → Review request).`,
+    );
+  }
+  return { problems, unchecked };
 }
