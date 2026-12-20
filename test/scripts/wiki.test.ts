@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { isPage, wikiText } from "../../scripts/lib/wiki";
+import { githubWebUrl, isPage, wikiText } from "../../scripts/lib/wiki";
 
 describe("isPage", () => {
   it("takes Markdown pages, the sidebar and the footer", () => {
@@ -26,5 +26,24 @@ describe("wikiText", () => {
   it("leaves code alone", () => {
     const text = "Write `[Updating](Updating.md)` like this:\n\n```md\n[Home](Home.md)\n```\n\nThen [Home](Home.md).";
     expect(wikiText(text)).toBe("Write `[Updating](Updating.md)` like this:\n\n```md\n[Home](Home.md)\n```\n\nThen [Home](Home).");
+  });
+
+  it("points images in images/ at the published commit, only when given where", () => {
+    const text = "![A diagram](images/architecture.svg) and [a link](images/architecture.svg)";
+    expect(wikiText(text, "https://github.com/o/r/raw/abc123/wiki")).toBe("![A diagram](https://github.com/o/r/raw/abc123/wiki/images/architecture.svg) and [a link](images/architecture.svg)");
+    expect(wikiText(text)).toBe(text);
+    expect(wikiText("`![x](images/a.svg)`", "https://x")).toBe("`![x](images/a.svg)`");
+  });
+});
+
+describe("githubWebUrl", () => {
+  it("reads HTTPS and SSH remotes", () => {
+    expect(githubWebUrl("https://github.com/o/r.git")).toBe("https://github.com/o/r");
+    expect(githubWebUrl("https://github.com/o/r")).toBe("https://github.com/o/r");
+    expect(githubWebUrl("git@github.com:o/r.git\n")).toBe("https://github.com/o/r");
+  });
+
+  it("refuses anything else", () => {
+    expect(() => githubWebUrl("https://example.com/o/r.git")).toThrow();
   });
 });

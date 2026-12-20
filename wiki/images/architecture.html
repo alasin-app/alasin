@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Source of wiki/images/architecture.svg (Home.md, "How it fits together").
+     Edit this file, then export the SVG with the diagram-design plugin:
+     python3 <skill-dir>/scripts/export_svg.py wiki/images/architecture.html wiki/images/architecture.svg --system-fonts -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Alasin · How it fits together</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Geist', system-ui, sans-serif;
+      background: #f5f5f5;
+      color: #2d3142;
+      padding: 2rem;
+    }
+    .frame { max-width: 1320px; margin: 0 auto; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 572" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="alasin-architecture-title alasin-architecture-desc">
+        <title id="alasin-architecture-title">How Alasin fits together</title>
+        <desc id="alasin-architecture-desc">One Alasin deployment on Cloudflare (the Alasin Worker with its KV store for sessions and encrypted GitHub tokens, a Durable Object for edit locks, and a GitHub App) serves one or more sites. Writers reach Alasin over HTTPS. Through the GitHub App it commits Markdown to each site's private repository; it uploads draft images to the site's private R2 DRAFTS bucket and copies them to the public R2 MEDIA bucket on publish. Workers Builds builds the Hugo site from the repository on every push into the site's Worker, which readers visit; readers load images from R2 MEDIA.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="1280" height="572" fill="#f5f5f5"/>
+
+        <!-- Zones (before arrows and nodes) -->
+        <rect x="216" y="64" width="400" height="392" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="228" y="68" width="240" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="232" y="77" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">ALASIN DEPLOYMENT · ONE, ON CLOUDFLARE</text>
+
+        <rect x="648" y="40" width="424" height="432" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="660" y="44" width="148" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="664" y="53" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">EACH SITE · ONE OR MORE</text>
+
+        <rect x="664" y="64" width="392" height="128" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="676" y="68" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="680" y="77" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">GITHUB</text>
+
+        <rect x="664" y="216" width="392" height="240" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="676" y="220" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="680" y="229" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CLOUDFLARE</text>
+
+        <!-- Connections (behind the nodes) -->
+        <line x1="184" y1="284" x2="240" y2="284" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="328" y1="248" x2="328" y2="168" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="300" y1="320" x2="300" y2="360" stroke="#4f5d75" stroke-width="1.2"/>
+        <path d="M 356,320 V 332 Q 356,340 364,340 H 512 Q 520,340 520,348 V 360" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="416" y1="132" x2="688" y2="132" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="416" y1="272" x2="688" y2="272" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 416,296 H 624 Q 632,296 632,304 V 388 Q 632,396 640,396 H 688" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 880,132 H 964 Q 972,132 972,140 V 248" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="1104" y1="296" x2="1040" y2="296" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 1104,320 H 1088 Q 1080,320 1080,328 V 388 Q 1080,396 1072,396 H 880" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- Connection labels -->
+        <rect x="192" y="264" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="212" y="273" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">HTTPS</text>
+        <rect x="528" y="112" width="48" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="552" y="121" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">COMMITS</text>
+        <rect x="480" y="252" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="522" y="261" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">UPLOADS DRAFTS</text>
+        <rect x="560" y="316" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="592" y="325" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ON PUBLISH</text>
+        <rect x="884" y="198" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="924" y="207" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">BUILD ON PUSH</text>
+        <rect x="954" y="376" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="976" y="385" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IMAGES</text>
+
+        <!-- Node: Writers (people) -->
+        <rect x="40" y="248" width="144" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="248" width="144" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="112" y="280" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Writers</text>
+        <text x="112" y="296" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">browser · iPhone · iPad</text>
+
+        <!-- Node: GitHub App (external) -->
+        <rect x="240" y="96" width="176" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="240" y="96" width="176" height="72" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="328" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GitHub App</text>
+        <text x="328" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sign-in · commits</text>
+
+        <!-- Node: Alasin (focal) -->
+        <rect x="240" y="248" width="176" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="240" y="248" width="176" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <text x="328" y="278" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Alasin</text>
+        <text x="328" y="294" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Cloudflare Worker</text>
+        <text x="328" y="308" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">API + app</text>
+
+        <!-- Node: Cloudflare KV (store) -->
+        <rect x="240" y="360" width="176" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="240" y="360" width="176" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="328" y="390" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cloudflare KV</text>
+        <text x="328" y="406" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sessions</text>
+        <text x="328" y="420" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">encrypted GitHub tokens</text>
+
+        <!-- Node: Durable Object (store) -->
+        <rect x="448" y="360" width="144" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="448" y="360" width="144" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="520" y="392" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Durable Object</text>
+        <text x="520" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">edit locks</text>
+
+        <!-- Node: Site repository (store, private) -->
+        <rect x="688" y="96" width="192" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="688" y="96" width="192" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="696" y="104" width="40" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="716" y="113" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PRIVATE</text>
+        <text x="784" y="132" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Site repository</text>
+        <text x="784" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">content/posts/ · content/pages/</text>
+        <text x="784" y="158" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">drafts/ · archive/ · bin/</text>
+
+        <!-- Node: R2 DRAFTS (store, private) -->
+        <rect x="688" y="248" width="192" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="688" y="248" width="192" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="696" y="256" width="40" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="716" y="265" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PRIVATE</text>
+        <text x="784" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">R2 DRAFTS</text>
+        <text x="784" y="298" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">draft images</text>
+        <text x="784" y="310" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">media-bin/</text>
+
+        <!-- Node: R2 MEDIA (store, public) -->
+        <rect x="688" y="360" width="192" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="688" y="360" width="192" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="696" y="368" width="36" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="714" y="377" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PUBLIC</text>
+        <text x="784" y="398" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">R2 MEDIA</text>
+        <text x="784" y="414" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">published images</text>
+
+        <!-- Node: Site Worker (worker) -->
+        <rect x="904" y="248" width="136" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="904" y="248" width="136" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="972" y="280" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Site Worker</text>
+        <text x="972" y="296" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">the built Hugo site</text>
+
+        <!-- Node: Readers (people) -->
+        <rect x="1104" y="272" width="136" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="1104" y="272" width="136" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="1172" y="312" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Readers</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="496" x2="1240" y2="496" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="512" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="40" y="524" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="60" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Alasin</text>
+        <rect x="128" y="524" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="148" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Worker</text>
+        <rect x="216" y="524" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="236" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Store</text>
+        <rect x="296" y="524" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="316" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">External app</text>
+        <rect x="408" y="524" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="428" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">People</text>
+        <line x1="496" y1="529" x2="524" y2="529" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="532" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">HTTP request</text>
+        <line x1="632" y1="529" x2="660" y2="529" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="668" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Writes or builds</text>
+        <line x1="784" y1="529" x2="812" y2="529" stroke="#4f5d75" stroke-width="1.2"/>
+        <text x="820" y="532" fill="#4f5d75" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Uses</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
