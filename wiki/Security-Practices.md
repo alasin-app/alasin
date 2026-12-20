@@ -17,6 +17,7 @@ Alasin follows **OWASP ASVS 5.0, Level 2**, a widely used standard for web appli
 - **Every change** goes through a pull request; nothing is pushed to the main branches directly. Automated checks must pass first: tests (including security tests for sign-in, access, uploads and data safety), code scanning, a dependency audit, and a check that nothing identifying a real site slips into the code.
 - **Security review.** Changes that touch sign-in, access, uploads or data are reviewed for security before they're merged.
 - **Dependencies** are few and pinned to exact versions. Updates come through Dependabot and are reviewed before merging. Install scripts run only for versions someone has reviewed, and build actions are pinned to exact commits.
+- **Releases are signed.** Each release tag is signed by the release workflow with Sigstore's gitsign, so you can check that the code you deploy is a real release ([Updating](Updating.md)). Production deploys from CI check the signature too.
 - **Repository settings.** [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/alasin-app/alasin) checks the repository's own practices every week (pinned actions, token permissions, branch protection, code scanning), so a setting that drifts is noticed.
 - **Audits.** The whole codebase is audited against the standard from time to time. Each finding becomes an issue and is fixed in a release. The latest audit: [#551](https://github.com/alasin-app/alasin/issues/551).
 
@@ -28,7 +29,7 @@ Only the latest release gets security fixes.
 
 ## Your part
 
-- **Keep Alasin up to date** ([Updating](Updating.md)). Fixes reach your site only when you update.
+- **Keep Alasin up to date** ([Updating](Updating.md)), and check the release tag's signature before deploying it. Fixes reach your site only when you update.
 - **Keep the site repository private.** Drafts and the Bin live in it.
 - **Give write access only to people who should edit the site.** Removing someone on GitHub removes their access to Alasin within the hour.
 - **Rotate secrets when Alasin reminds you** ([Housekeeping](Housekeeping.md#rotating-secrets)).

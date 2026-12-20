@@ -123,6 +123,7 @@ Each row is a rule as Alasin implements it, its ASVS 5.0 requirements and the te
 | Unexpected errors answer with a generic message; the details go only to the log | V16.5.1 | `worker/security.test.ts` |
 | Logs hold request IDs, routes, status codes and GitHub user IDs; tokens and JWTs are redacted | V16.2.5, V16.4.1 | `worker/crypto.test.ts` |
 | Production deploys only an existing release tag | — | CI (`deploy.yml`) |
+| Release tags after 1.18.1 are signed with gitsign by the release workflow on `main`, and checked before they're pushed; a production deploy from CI verifies the signature with its own gitsign before anything from the tag runs, and deploys the verified commit | V15.2.1 | CI (`release-please.yml`, `deploy.yml`) |
 | Dependencies pinned with a lockfile; install scripts only for reviewed versions; Actions pinned to commits; least-privilege workflow permissions; CodeQL, Dependabot and `npm audit` | V15.2.1 | CI (`ci.yml`) |
 
 ## Known limits and accepted risks

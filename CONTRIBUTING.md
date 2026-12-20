@@ -58,7 +58,7 @@ For Alasin, a change is breaking if an existing deployment would stop working or
 
 **Testing:** manual test runs are done on a development deployment running `dev`, before a release, never on production. After a release updates production, only smoke checks follow. See [Testing](wiki/Testing.md).
 
-Nobody edits version numbers by hand. After each merge to `main`, [release-please](https://github.com/googleapis/release-please) opens or updates a release PR with the version bump and `CHANGELOG.md`. Merging it tags `vX.Y.Z` and publishes the GitHub Release, which deploys production (if continuous deployment is enabled).
+Nobody edits version numbers by hand. After each merge to `main`, [release-please](https://github.com/googleapis/release-please) opens or updates a release PR with the version bump and `CHANGELOG.md`. Merging it makes a draft GitHub Release. The release workflow then signs the tag `vX.Y.Z` with [gitsign](https://github.com/sigstore/gitsign) (Sigstore, keyless: the signature names the release workflow on `main`, and there's no key to keep), checks the signature, pushes the tag and publishes the release, which deploys production (if continuous deployment is enabled). If signing fails, the release stays a draft, nothing is tagged or deployed, and re-running the failed jobs finishes it. Tags are never moved or replaced: a mistake is fixed with a new version. Releases up to 1.18.1 have unsigned tags.
 
 ### Before 1.0.0
 
