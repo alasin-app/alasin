@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.18.0](https://github.com/alasin-app/alasin/compare/v1.17.0...v1.18.0) (2026-12-20)
+
+
+### Features
+
+* optional access control with a GitHub organisation team ([#539](https://github.com/alasin-app/alasin/issues/539)) ([312b627](https://github.com/alasin-app/alasin/commit/312b62782403f7c54cfc8c39af164ed2100eeb12))
+* **scripts:** create-site excludes the drafts, archive and Bin folders from site builds ([#536](https://github.com/alasin-app/alasin/issues/536)) ([8acce31](https://github.com/alasin-app/alasin/commit/8acce313fffc5092561c5cef6a064aea74671269)), closes [#530](https://github.com/alasin-app/alasin/issues/530)
+
+
+### Bug Fixes
+
+* **scripts:** create-site run again sets the build watch paths of a finished site ([#537](https://github.com/alasin-app/alasin/issues/537)) ([5a16165](https://github.com/alasin-app/alasin/commit/5a16165b1f5eef0a76735615cb823e546c6d5539))
+
 ## [1.17.0](https://github.com/alasin-app/alasin/compare/v1.16.0...v1.17.0) (2026-12-19)
 
 
