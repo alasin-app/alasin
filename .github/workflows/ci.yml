@@ -23,6 +23,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Install scripts reviewed
+        # A package whose install script allowScripts doesn't cover is skipped
+        # without failing the install (e.g. workerd after a wrangler update):
+        # review the script, then add that version to allowScripts.
+        run: |
+          out=$(npm install-scripts ls 2>&1)
+          echo "$out"
+          if ! grep -q "No packages with unreviewed install scripts" <<<"$out"; then
+            echo "::error::A package has an install script that allowScripts in package.json doesn't cover."
+            exit 1
+          fi
       - name: Type check
         run: npm run typecheck
       - name: Lint (ESLint, config docs, .local/ and denylist checks)

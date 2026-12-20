@@ -82,6 +82,7 @@ If you run a deployment, list its identifying terms in `.local/denylist` (gitign
 - All user-visible text goes through `t()` in `src/web/lib/i18n.ts`, in English and Finnish.
 - New `alasin.toml` options go in `src/shared/config/schema.ts` with a description and in `alasin.example.toml`; then run `npm run docs:config`, which updates [Configuration](wiki/Configuration.md).
 - Dependencies must have MIT-compatible licences (MIT, BSD, Apache-2.0, ISC) and are pinned exactly.
+- Install scripts run only for the versions listed in `allowScripts` in `package.json`. When an update brings a new version of one (e.g. `workerd` with `wrangler`), CI fails until it's reviewed: read its script (`npm install-scripts ls` names it), then update its entry.
 - Security-relevant behaviour gets a test (see `test/worker`).
 - Things only a person on a real device can check are manual checks: see *Manual tests* below.
 - A change that users or operators notice updates the documentation in the same pull request, and lists the pages under *Documentation* in the pull request: see *Documentation* below.
