@@ -134,6 +134,13 @@ const github = z
       .positive()
       .optional()
       .describe("Installation ID of the GitHub App on the site repository, used by the daily cleanup. Filled in by `npm run setup`."),
+    team: z
+      .string()
+      .regex(/^[a-z0-9](?:[a-z0-9_-]{0,99})$/, "is not a team slug (lower-case letters, digits, hyphens and underscores, as in the team's URL)")
+      .optional()
+      .describe(
+        "Slug of a team in the repository's organisation whose members may use the site (only for repositories owned by an organisation). When set, membership of the team is what gives access, in place of write access to the repository; the team needs Write on the repository, and the GitHub App the organisation permission Members: read. Unset: everyone with write access to the repository can log in. Set it in `alasin.toml` for every site, or in a site's `sites/<id>.toml`.",
+      ),
   })
   .strict()
   .describe("The site repository and the GitHub App used to log in. Secrets go in Worker secrets, never here.");
