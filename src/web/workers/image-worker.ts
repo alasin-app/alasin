@@ -2,14 +2,15 @@
 //
 // Image processing off the main thread: decode with EXIF orientation applied,
 // resize to the site's sizes, re-encode (which drops all metadata, including
-// GPS) and optionally carry over a safe subset of EXIF. WebP variants use the
+// GPS) and optionally carry over a safe subset of EXIF. GIFs are kept as they
+// are (animation), with their metadata blocks removed. WebP variants use the
 // browser's encoder when it has one, otherwise a bundled WebAssembly encoder
 // (Safari and every iOS browser can't encode WebP).
 
 /// <reference lib="webworker" />
 
 import { carrySafeExif } from "../../shared/exif-writer";
-import { sniffImageType } from "../../shared/image-files";
+import { sniffImageType, stripGifMetadata } from "../../shared/image-files";
 import type { ImageErrorCode, ImageJob, ImageResult, ProcessedImage } from "../lib/image-types";
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -57,8 +58,10 @@ async function processImage(job: ImageJob): Promise<ProcessedImage> {
   if (!settings.acceptedTypes.includes(type)) throw new JobError("unsupported");
 
   if (type === "image/gif") {
-    // Kept as it is (animation); GIF has no EXIF or GPS.
-    return { main: { blob: file, ext: "gif", type }, width: 0, height: 0, variants: [] };
+    // Kept as it is (animation), without its metadata: GIF has no EXIF, but XMP can hold a location (#546).
+    const stripped = stripGifMetadata(new Uint8Array(await file.arrayBuffer()));
+    if (!stripped) throw new JobError("decode");
+    return { main: { blob: new Blob([stripped as Uint8Array<ArrayBuffer>], { type }), ext: "gif", type }, width: 0, height: 0, variants: [] };
   }
   if (typeof OffscreenCanvas === "undefined") throw new JobError("no_canvas");
 
