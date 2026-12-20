@@ -19,6 +19,7 @@ import { parseFields, splitFrontMatter } from "../../shared/frontmatter";
 import { draftInfo, parseDay, stripPending } from "../../shared/publish";
 import { isUlid } from "../../shared/ulid";
 import type { AppEnv } from "../app";
+import { binnedDraftIds } from "../lib/draft-ids";
 import { lockedBy } from "../lib/lock-check";
 import { logError } from "../lib/log";
 import { type DraftFile, planPublish, readDrafts } from "../lib/publish-drafts";
@@ -119,6 +120,8 @@ publish.post("/", async (c: Context<AppEnv>) => {
   }
   const pages = [...drafts.values()].filter((d) => d.type === "page" && !d.pending);
   const publishedFiles = await repo.readFiles(items.flatMap((i) => (i.kind === "change" ? [i.path] : [])));
+  // Drafts in the Bin, whose IDs unsaved changes can't take (their photos would go with the change): two more.
+  const binned = items.some((i) => i.kind === "change" && i.sha === null) ? await binnedDraftIds(repo, config) : new Set<string>();
 
   const held: Held[] = [];
   const hold = (i: Item, error: string, message: string) => held.push({ kind: i.kind, id: i.id, error, message });
@@ -137,6 +140,10 @@ publish.post("/", async (c: Context<AppEnv>) => {
       // Unsaved changes with no saved pending change: there must still be none.
       if (!i.content || !i.base || d || [...drafts.values()].some((x) => x.pending?.of === i.path)) {
         hold(i, "conflict", `Changes to "${title}" were saved somewhere else meanwhile. Reload and try again.`);
+        continue;
+      }
+      if (binned.has(i.id)) {
+        hold(i, "invalid", `"${title}" has an invalid editing session. Reload and try again.`);
         continue;
       }
     } else {

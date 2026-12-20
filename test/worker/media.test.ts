@@ -123,6 +123,7 @@ describe("draft media", () => {
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
     expect((await call(`/api/draft-media/${id}/a.png`)).status).toBe(401);
     expect((await call(`/api/draft-media/${id}/missing.png`, { cookie })).status).toBe(404);
   });
