@@ -85,6 +85,58 @@ describe("the Bin for images", () => {
     expect(await (await post("delete", { keys: ["2026/10/16/b-roll.jpg"] })).json()).toEqual({ deleted: ["2026/10/16/b-roll.jpg"] });
   });
 
+  it("serves what is in the Bin as the type its name says, never the type stored with it (#545)", async () => {
+    await env.DRAFTS.put("media-bin/2026/10/16/odd.jpg", "<script>alert(1)</script>", { httpMetadata: { contentType: "text/html" } });
+    const res = await call("/api/media-bin/file?key=2026/10/16/odd.jpg", { cookie });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    await env.DRAFTS.put("media-bin/files/2026/10/odd.pdf", "%PDF-1.7", { httpMetadata: { contentType: "text/html" } });
+    const pdf = await call("/api/media-bin/file?key=files/2026/10/odd.pdf", { cookie });
+    expect(pdf.headers.get("Content-Type")).toBe("application/pdf");
+    // A sandbox would keep browsers from showing it.
+    expect(pdf.headers.get("Content-Security-Policy")).not.toContain("sandbox");
+  });
+
+  it("never overwrites what appears in MEDIA after the check, and undoes its own copies (#544)", async () => {
+    await post("delete", { keys: ["2026/10/16/b.jpg"] });
+    // Published meanwhile: after the check (which sees nothing), before the copy.
+    await env.MEDIA.put("2026/10/16/b-960.webp", "new");
+    const media = env.MEDIA;
+    const racing = {
+      head: async () => null,
+      get: (k: string) => media.get(k),
+      put: (k: string, v: ArrayBuffer, o?: R2PutOptions) => media.put(k, v, o),
+      delete: (k: string | string[]) => media.delete(k),
+      list: (o?: R2ListOptions) => media.list(o),
+    } as unknown as R2Bucket;
+    const res = await call("/api/media-bin/recover", mutating(cookie, { key: "2026/10/16/b.jpg" }), { MEDIA: racing });
+    expect(res.status).toBe(409);
+    expect(await (await env.MEDIA.get("2026/10/16/b-960.webp"))!.text()).toBe("new");
+    // The size copied before it was undone; everything stays in the Bin.
+    expect(await keysOf(env.MEDIA)).toEqual(["2026/10/16/b-960.webp", "2026/10/16/b-roll.jpg", "2026/10/16/beach.jpg"]);
+    expect(await keysOf(env.DRAFTS)).toHaveLength(3);
+  });
+
+  it("never overwrites an earlier copy that appears in the Bin after the check (#544)", async () => {
+    await env.DRAFTS.put("media-bin/2026/10/16/b.jpg", "earlier");
+    const drafts = env.DRAFTS;
+    const racing = {
+      head: async () => null,
+      get: (k: string) => drafts.get(k),
+      put: (k: string, v: ArrayBuffer, o?: R2PutOptions) => drafts.put(k, v, o),
+      delete: (k: string | string[]) => drafts.delete(k),
+      list: async (o?: R2ListOptions) => (o?.prefix?.startsWith("media-bin/") ? { objects: [], delimitedPrefixes: [], truncated: false } : drafts.list(o)),
+    } as unknown as R2Bucket;
+    const res = await call("/api/media-bin/delete", mutating(cookie, { keys: ["2026/10/16/b.jpg"] }), { DRAFTS: racing });
+    expect(res.status).toBe(409);
+    expect(await (await env.DRAFTS.get("media-bin/2026/10/16/b.jpg"))!.text()).toBe("earlier");
+    expect(await keysOf(env.DRAFTS)).toEqual(["media-bin/2026/10/16/b.jpg"]);
+    expect(await env.MEDIA.head("2026/10/16/b.jpg")).not.toBeNull();
+  });
+
   it("deletes permanently only inside the Bin", async () => {
     await post("delete", { keys: ["2026/10/16/b.jpg"] });
     expect(await (await post("purge", { keys: ["2026/10/16/b.jpg", "2026/10/16/beach.jpg"] })).json()).toEqual({ removed: 1 });

@@ -45,6 +45,7 @@ import { lockedBy } from "../lib/lock-check";
 import { planUpdate } from "../lib/update-file";
 import { pendingFor, refuseWithPending } from "../lib/pending";
 import { draftPath } from "../lib/publish-drafts";
+import { isDraftId } from "../lib/draft-ids";
 import { logError } from "../lib/log";
 import { getUserToken } from "../session";
 
@@ -263,6 +264,8 @@ content.put("/pending", async (c) => {
   if (sha === null) {
     // A new pending change: of the version on the site, and the only one.
     if (existing) return changedElsewhere();
+    // Its ID is a new editing session's: never a draft's, whose photos go when this change is discarded or published.
+    if (await isDraftId(repo, config, id)) return c.json({ error: "invalid", message: "Invalid editing session." }, 400);
     const published = await repo.getFile(path);
     if (!published) return c.json({ error: "not_found", message: "This file no longer exists." }, 404);
     if (published.sha !== base) return changedElsewhere();
@@ -353,14 +356,6 @@ const saveBody = z.strictObject({
   lockId: z.string().max(64).optional(),
 });
 
-/** Whether `id` names a draft, in the drafts folder or in the Bin (whose images stay until it's emptied). */
-async function isDraftId(c: Context<AppEnv>, id: string): Promise<boolean> {
-  const config = c.get("config");
-  const repo = await repoFor(c);
-  const paths = ["post", "page"].flatMap((type) => [`${config.drafts.dir}/${type}s/${id}.md`, `${config.bin.dir}/${config.drafts.dir}/${type}s/${id}.md`]);
-  return (await Promise.all(paths.map((p) => repo.getFile(p)))).some(Boolean);
-}
-
 /**
  * Saving a published post or page, like publishing: draft images it uses
  * (photos added while editing) are copied to MEDIA first, never overwriting;
@@ -389,11 +384,11 @@ content.put("/file", async (c) => {
 
   // The editing session's photos are removed after saving: never a draft's own (its ID can't be an editId).
   const editPhotos = editId ? await c.var.drafts.list({ prefix: `${editId}/`, limit: 1000 }) : null;
-  if (editId && editPhotos?.objects.length && (await isDraftId(c, editId))) {
+  const repo = await repoFor(c);
+  if (editId && editPhotos?.objects.length && (await isDraftId(repo, config, editId))) {
     return c.json({ error: "invalid", message: "Invalid editing session." }, 400);
   }
 
-  const repo = await repoFor(c);
   const plan = await planUpdate(c, repo, { path, sha, content: parsed.data.content, day: parsed.data.day, updateUrl: updateUrl === true });
   if (plan instanceof Response) return plan;
   const { target, text } = plan;

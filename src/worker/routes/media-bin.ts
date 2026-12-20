@@ -18,7 +18,7 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AlasinConfig } from "../../shared/config/schema";
 import { groupImages } from "../../shared/media-library";
-import { inlineDisposition } from "../lib/publish-media";
+import { storedFileResponse } from "../lib/stored-file";
 import type { AppEnv } from "../app";
 import { ATTACHMENT } from "../../shared/file-types";
 import { attachmentKey, IMAGE, inside, safe } from "./library";
@@ -58,10 +58,37 @@ async function withVariants(bucket: R2Bucket, prefix: string, key: string): Prom
   return keys;
 }
 
-async function copy(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string, metadata: (m: Record<string, string>) => Record<string, string>): Promise<void> {
+/**
+ * Copies an object to a key that must be free: false, copying nothing, if
+ * something is there (it appeared after the caller checked, #544). Nothing is
+ * ever overwritten, in MEDIA or in the Bin.
+ */
+async function copy(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string, metadata: (m: Record<string, string>) => Record<string, string>): Promise<boolean> {
   const object = await from.get(fromKey);
   if (!object) throw new Error(`${fromKey} vanished while being moved`);
-  await to.put(toKey, await object.arrayBuffer(), { httpMetadata: object.httpMetadata, customMetadata: metadata(object.customMetadata ?? {}) });
+  const written = await to.put(toKey, await object.arrayBuffer(), {
+    httpMetadata: object.httpMetadata,
+    customMetadata: metadata(object.customMetadata ?? {}),
+    onlyIf: { etagDoesNotMatch: "*" },
+  });
+  return written !== null;
+}
+
+/**
+ * Copies all of `objects` (an image and its sizes) to their keys in `to`.
+ * If one is taken meanwhile, the copies this made are removed again and it
+ * answers false: the item stays where it was.
+ */
+async function copyAll(from: R2Bucket, to: R2Bucket, objects: string[], toKey: (k: string) => string, metadata: (k: string, m: Record<string, string>) => Record<string, string>): Promise<boolean> {
+  const made: string[] = [];
+  for (const o of objects) {
+    if (!(await copy(from, o, to, toKey(o), (m) => metadata(o, m)))) {
+      if (made.length) await to.delete(made);
+      return false;
+    }
+    made.push(toKey(o));
+  }
+  return true;
 }
 
 /**
@@ -117,15 +144,7 @@ mediaBin.get("/file", async (c) => {
   if (!safe(key) || !(IMAGE.test(key) || file)) return c.json({ error: "not_found", message: "No such file." }, 404);
   const object = await c.var.drafts.get(MEDIA_BIN + key);
   if (!object) return c.json({ error: "not_found", message: "No such file." }, 404);
-  return new Response(object.body, {
-    headers: {
-      "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
-      "Content-Length": String(object.size),
-      "Cache-Control": "private, no-store",
-      "Content-Disposition": file ? inlineDisposition(key) : "inline",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return storedFileResponse(object, key) ?? c.json({ error: "not_found", message: "No such file." }, 404);
 });
 
 mediaBin.post("/delete", async (c) => {
@@ -152,14 +171,19 @@ mediaBin.post("/delete", async (c) => {
 
   const session = c.get("session");
   const at = new Date().toISOString();
+  const deleted: string[] = [];
   for (const { key, objects } of moves) {
     // Into the Bin first, so a failure never loses an image; then out of MEDIA.
-    for (const o of objects) {
-      await copy(c.var.media, o, c.var.drafts, MEDIA_BIN + o, (m) => (o === key ? { ...m, [DELETED_BY]: session.name || session.login, [DELETED_AT]: at } : m));
+    const moved = await copyAll(c.var.media, c.var.drafts, objects, (o) => MEDIA_BIN + o, (o, m) =>
+      o === key ? { ...m, [DELETED_BY]: session.name || session.login, [DELETED_AT]: at } : m,
+    );
+    if (!moved) {
+      return c.json({ error: "exists", message: `An earlier copy of ${key} is already in the Bin. Delete that one permanently or recover it first.`, key, deleted }, 409);
     }
     await c.var.media.delete(objects);
+    deleted.push(key);
   }
-  return c.json({ deleted: keys });
+  return c.json({ deleted });
 });
 
 mediaBin.post("/recover", async (c) => {
@@ -177,7 +201,10 @@ mediaBin.post("/recover", async (c) => {
     if (await c.var.media.head(o.slice(MEDIA_BIN.length))) return c.json({ error: "exists", message: `Something new is at ${key} now.`, key }, 409);
   }
   const strip = (m: Record<string, string>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== DELETED_BY && k !== DELETED_AT));
-  for (const o of objects) await copy(c.var.drafts, o, c.var.media, o.slice(MEDIA_BIN.length), strip);
+  // Something new may still appear before the copy: then nothing is replaced and it stays in the Bin.
+  if (!(await copyAll(c.var.drafts, c.var.media, objects, (o) => o.slice(MEDIA_BIN.length), (_, m) => strip(m)))) {
+    return c.json({ error: "exists", message: `Something new is at ${key} now.`, key }, 409);
+  }
   await c.var.drafts.delete(objects);
   return c.json({ key });
 });
