@@ -67,6 +67,24 @@ describe("the Bin for images", () => {
     expect(await env.MEDIA.head("2026/10/16/b-960.webp")).not.toBeNull();
   });
 
+  it("refuses an image the content uses, also through one of its sizes or from the Bin (#547)", async () => {
+    await gh.repo.write("content/posts/trip.md", "---\ntitle: Trip\n---\n\n![](/img/2026/10/16/b-480.webp)\n");
+    await gh.repo.write("bin/content/posts/old.md", '---\ntitle: Old\ncover: "https://media.example.com/2026/10/16/beach.jpg"\n---\n');
+    for (const [key, path] of [
+      ["2026/10/16/b.jpg", "content/posts/trip.md"],
+      ["2026/10/16/beach.jpg", "bin/content/posts/old.md"],
+    ]) {
+      const res = await post("delete", { keys: ["2026/10/16/b-roll.jpg", key] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "in_use", key, path });
+    }
+    // Nothing moved, not even what nothing uses.
+    expect(await keysOf(env.MEDIA)).toHaveLength(5);
+    expect(await keysOf(env.DRAFTS)).toEqual([]);
+
+    expect(await (await post("delete", { keys: ["2026/10/16/b-roll.jpg"] })).json()).toEqual({ deleted: ["2026/10/16/b-roll.jpg"] });
+  });
+
   it("serves what is in the Bin as the type its name says, never the type stored with it (#545)", async () => {
     await env.DRAFTS.put("media-bin/2026/10/16/odd.jpg", "<script>alert(1)</script>", { httpMetadata: { contentType: "text/html" } });
     const res = await call("/api/media-bin/file?key=2026/10/16/odd.jpg", { cookie });
