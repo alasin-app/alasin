@@ -48,7 +48,7 @@ The rules for code (licence headers, translations, configuration options, depend
 Besides CI on pull requests, two workflows check the repository itself:
 
 - **CodeQL** (`codeql.yml`) scans the code on pushes, pull requests and weekly.
-- **OpenSSF Scorecard** (`scorecard.yml`) checks the repository's security practices weekly and on pushes to `main`: pinned actions, token permissions, branch protection, dependency updates, code scanning. Its score is on the README badge and its [report](https://scorecard.dev/viewer/?uri=github.com/alasin-app/alasin) is public.
+- **OpenSSF Scorecard** (`scorecard.yml`) checks the repository's security practices weekly and on pushes to `main`: pinned actions, token permissions, branch protection, dependency updates, code scanning. Its score is on the README badge and its [report](https://scorecard.dev/viewer/?uri=github.com/alasin-app/alasin) is public. It reads branch protection with the repository secret `SCORECARD_TOKEN`, a fine-grained token with read-only *Administration* on this repository and nothing else; without it, that check sees the rulesets only partly.
 
 The findings of both are in *Security → Code scanning*. Scorecard findings that are accepted (*Code-Review* while one maintainer merges, *Signed-Releases*, *Fuzzing*, *CII-Best-Practices*) are dismissed there with a reason.
 
