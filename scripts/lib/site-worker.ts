@@ -31,6 +31,18 @@ export async function attachDomain(worker: string, hostname: string) {
   await cloudflareApi(`/accounts/${accountId()}/workers/domains`, { method: "PUT", body: { environment: "production", hostname, service: worker, zone_id: zone.id } });
 }
 
+/**
+ * The Worker's tag, which the Builds API names it by. Read with Wrangler's
+ * login: the Workers Builds token may not be allowed to list Workers, and
+ * then gets an empty list rather than an error.
+ */
+async function workerTag(worker: string): Promise<string> {
+  const scripts = await cloudflareApi<{ id: string; tag: string }[]>(`/accounts/${accountId()}/workers/scripts`);
+  const tag = scripts.find((s) => s.id === worker)?.tag;
+  if (!tag) throw new Error(`Worker ${worker} not found in the account`);
+  return tag;
+}
+
 interface Trigger {
   trigger_uuid: string;
   trigger_name: string;
@@ -85,9 +97,7 @@ export async function connectBuilds(
     throw new Error(`${message}\n${hint}`, { cause: err });
   }
 
-  const scripts = await api<{ id: string; tag: string }[]>("/workers/scripts");
-  const tag = scripts.find((s) => s.id === worker)?.tag;
-  if (!tag) throw new Error(`Worker ${worker} not found in the account`);
+  const tag = await workerTag(worker);
 
   const tokens = await api<BuildToken[]>("/builds/tokens");
   if (!tokens.length) throw new Error("This account has no Workers Builds token yet: connect any Worker to GitHub once in the dashboard (Settings → Builds → Connect), then run again.");
@@ -135,9 +145,7 @@ export async function setBuildPathExcludes(worker: string, pathExcludes: string[
   const token = buildsToken();
   const acc = accountId();
   const api = <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
-  const scripts = await api<{ id: string; tag: string }[]>("/workers/scripts");
-  const tag = scripts.find((s) => s.id === worker)?.tag;
-  if (!tag) throw new Error(`Worker ${worker} not found in the account`);
+  const tag = await workerTag(worker);
   const existing = await api<Trigger[]>(`/builds/workers/${tag}/triggers`);
   const changed: string[] = [];
   for (const t of BUILD_TRIGGERS) {
