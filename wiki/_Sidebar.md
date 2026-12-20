@@ -14,6 +14,7 @@
 - [Configuration](Configuration.md)
 - [Configuration Files](Configuration-Files.md)
 - [Security](Security.md)
+- [Security Practices](Security-Practices.md)
 - [Troubleshooting](Troubleshooting.md)
 
 ### Developing and testing
