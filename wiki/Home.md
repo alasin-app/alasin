@@ -6,42 +6,7 @@ Alasin (Finnish for "anvil") is a web app for writing and publishing pages and p
 
 One Alasin deployment serves one or more sites. Each site has its own repository, buckets and Worker; Alasin only reads and writes them.
 
-```mermaid
-flowchart LR
-  writers(["Writers<br/>browser, iPhone, iPad"])
-  readers(["Readers"])
-
-  subgraph deployment["Alasin deployment (one, on Cloudflare)"]
-    direction TB
-    app["<b>Alasin</b><br/>Cloudflare Worker<br/>API + app"]
-    kv[("Cloudflare KV<br/>sessions, encrypted<br/>GitHub tokens")]
-    locks[("Durable Object<br/>edit locks")]
-    ghapp["GitHub App<br/>sign-in, commits"]
-    app --- kv
-    app --- locks
-    app --- ghapp
-  end
-
-  subgraph site["Each managed site (one or more)"]
-    direction TB
-    subgraph github["GitHub"]
-      repo[("<b>Site repository</b> (private)<br/>content/posts/<br/>content/pages/<br/>drafts/ · archive/ · bin/")]
-    end
-    subgraph cloudflare["Cloudflare"]
-      media[("<b>R2 MEDIA</b> (public)<br/>published images")]
-      drafts[("<b>R2 DRAFTS</b> (private)<br/>draft images · media-bin/")]
-      siteworker["<b>Site Worker</b><br/>the built Hugo site"]
-    end
-  end
-
-  writers -- "HTTPS" --> app
-  ghapp -- "commits Markdown" --> repo
-  app -- "uploads draft images" --> drafts
-  app -- "copies them on publish" --> media
-  repo -- "Workers Builds:<br/>Hugo build on push" --> siteworker
-  readers --> siteworker
-  readers -- "images" --> media
-```
+![How Alasin fits together: writers use Alasin, one deployment on Cloudflare, which commits to each site's repository on GitHub and puts images in the site's R2 buckets; Cloudflare builds the site's Worker, which readers visit.](images/architecture.svg)
 
 Where each thing lives:
 

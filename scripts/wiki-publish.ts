@@ -4,7 +4,8 @@
 //
 // Publishes wiki/ as the repository's GitHub wiki: clones the wiki's own git
 // repository, replaces its pages with wiki/'s (links between pages without
-// their .md; pages no longer in wiki/ are deleted), commits and pushes. Takes
+// their .md; pages no longer in wiki/ are deleted; images in wiki/images/ linked
+// at the published commit), commits and pushes. Takes
 // wiki/ as committed, so the wiki's commit names the commit it came from.
 // --dry-run shows what would change and pushes nothing.
 //
@@ -16,7 +17,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "./lib/args";
-import { isPage, wikiText } from "./lib/wiki";
+import { githubWebUrl, isPage, wikiText } from "./lib/wiki";
 
 const dryRun = process.argv.includes("--dry-run");
 const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
@@ -25,7 +26,10 @@ const source = join(repoRoot, "wiki");
 if (git(repoRoot, "status", "--porcelain", "--", "wiki")) throw new Error("wiki/ has uncommitted changes: commit them first, so the wiki names the commit it came from.");
 const commit = git(repoRoot, "rev-parse", "--short", "HEAD");
 const branch = git(repoRoot, "rev-parse", "--abbrev-ref", "HEAD");
-const url = git(repoRoot, "remote", "get-url", "origin").replace(/(\.git)?\/?$/, ".wiki.git");
+const origin = git(repoRoot, "remote", "get-url", "origin");
+const url = origin.replace(/(\.git)?\/?$/, ".wiki.git");
+// Images stay in the repository; the wiki shows them from the commit it's published from.
+const imageBase = `${githubWebUrl(origin)}/raw/${git(repoRoot, "rev-parse", "HEAD")}/wiki`;
 
 const dir = mkdtempSync(join(tmpdir(), "alasin-wiki-"));
 try {
@@ -34,7 +38,7 @@ try {
   }
   for (const name of readdirSync(dir)) if (isPage(name)) rmSync(join(dir, name));
   const pages = readdirSync(source).filter(isPage);
-  for (const name of pages) writeFileSync(join(dir, name), wikiText(readFileSync(join(source, name), "utf8")));
+  for (const name of pages) writeFileSync(join(dir, name), wikiText(readFileSync(join(source, name), "utf8"), imageBase));
   git(dir, "add", "--all");
 
   const changes = git(dir, "diff", "--cached", "--stat");

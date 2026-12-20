@@ -9,11 +9,25 @@ export const isPage = (name: string) => /^[A-Za-z0-9_][A-Za-z0-9_'-]*\.md$/.test
 /**
  * A page's text for the wiki: links to other pages drop their `.md`
  * (`[Updating](Updating.md#x)` → `[Updating](Updating#x)`), since the wiki
- * addresses pages by name. Links with a path or an address, and code, stay.
+ * addresses pages by name. Images in `wiki/images/` (`![…](images/x.svg)`)
+ * aren't copied to the wiki, so with `imageBase` (the address of `wiki/` at the
+ * published commit) they point there instead. Links with a path or an address,
+ * and code, stay.
  */
-export function wikiText(text: string): string {
+export function wikiText(text: string, imageBase?: string): string {
   return text
     .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/\]\(([A-Za-z0-9_][A-Za-z0-9_'-]*)\.md(#[^)\s]*)?\)/g, (_, page: string, anchor = "") => `](${page}${anchor})`)))
+    .map((part, i) => {
+      if (i % 2) return part;
+      const linked = part.replace(/\]\(([A-Za-z0-9_][A-Za-z0-9_'-]*)\.md(#[^)\s]*)?\)/g, (_, page: string, anchor = "") => `](${page}${anchor})`);
+      return imageBase ? linked.replace(/(!\[[^\]]*\])\((images\/[^)\s]+)\)/g, (_, alt: string, path: string) => `${alt}(${imageBase}/${path})`) : linked;
+    })
     .join("");
+}
+
+/** The web address of a GitHub repository from its remote (`https://github.com/o/r.git` or `git@github.com:o/r.git`). */
+export function githubWebUrl(remote: string): string {
+  const m = /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(remote.trim());
+  if (!m) throw new Error(`Not a GitHub remote: ${remote}`);
+  return `https://github.com/${m[1]}/${m[2]}`;
 }
