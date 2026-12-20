@@ -94,6 +94,30 @@ describe("pending changes", () => {
     expect((await openFile(path)).pending).toBeUndefined();
   });
 
+  it("never takes a draft's ID, so a draft's photos never go with a pending change (#543)", async () => {
+    const path = "content/posts/trip.md";
+    await gh.repo.write(path, post("Trip"));
+    const base = (await openFile(path)).sha;
+    const draftPage = ulid();
+    const binned = ulid();
+    await gh.repo.write(`drafts/pages/${draftPage}.md`, draft(draftPage, "About"));
+    await gh.repo.write(`bin/drafts/posts/${binned}.md`, draft(binned, "Old"));
+    for (const id of [draftPage, binned]) await env.DRAFTS.put(`${id}/photo.jpg`, "image");
+
+    // Saved as a pending change: refused.
+    for (const id of [draftPage, binned]) {
+      expect((await savePending({ path, id, content: post("Trip", "Mine."), sha: null, base })).status).toBe(400);
+      expect(file(`drafts/posts/${id}.md`)).toBeUndefined();
+    }
+    // Published as unsaved changes: held back. (A draft in the drafts folder is held as a conflict.)
+    const res = await publishAll([{ kind: "change", path, id: binned, sha: null, base, content: post("Trip", "Mine.") }]);
+    expect(await res.json()).toMatchObject({ held: [{ id: binned, error: "invalid" }] });
+    expect((await publishAll([{ kind: "change", path, id: draftPage, sha: null, base, content: post("Trip", "Mine.") }])).status).toBe(200);
+    expect(file(path)).toBe(post("Trip"));
+
+    for (const id of [draftPage, binned]) expect(await env.DRAFTS.head(`${id}/photo.jpg`)).not.toBeNull();
+  });
+
   it("refuses to unpublish, archive, delete or move a file with a pending change", async () => {
     const { path } = await changedPost();
     const sha = shaOf(path);
