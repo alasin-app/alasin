@@ -310,6 +310,40 @@ export function skeletonValuesFor(state: SiteState, items: Item[]): Record<strin
  * branch uploads a preview version (the dev branch's is the dev site). `branch`
  * is the one built first.
  */
+/** The name create-site registers CLOUDFLARE_BUILDS_TOKEN under, as the account's build token (#308). */
+export const BUILD_TOKEN_NAME = "Alasin builds";
+
+/** One of the account's build tokens, as the Builds API lists them. */
+export interface BuildToken {
+  build_token_uuid: string;
+  build_token_name?: string;
+  cloudflare_token_id?: string;
+}
+
+/** The registrations of the API token with this id among the account's build tokens. */
+export function registrationsOf(tokens: BuildToken[], tokenId: string): BuildToken[] {
+  return tokens.filter((t) => t.cloudflare_token_id === tokenId);
+}
+
+/** Triggers deploying with an old registration of the token: rotation switches them to the new one. */
+export function onOldRegistration<T extends { build_token_uuid?: string }>(triggers: T[], old: string[]): T[] {
+  return triggers.filter((t) => t.build_token_uuid !== undefined && old.includes(t.build_token_uuid));
+}
+
+/**
+ * The other build tokens Workers' triggers deploy with, each with its
+ * triggers: rotation asks for each whether to move all of them over (sites
+ * connected before #308 use a build token made in the dashboard).
+ */
+export function otherTokensInUse<T extends { build_token_uuid?: string }>(triggers: T[], old: string[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const t of triggers) {
+    if (t.build_token_uuid === undefined || old.includes(t.build_token_uuid)) continue;
+    groups.set(t.build_token_uuid, [...(groups.get(t.build_token_uuid) ?? []), t]);
+  }
+  return groups;
+}
+
 export const BUILD_TRIGGERS = [
   { trigger_name: "Deploy main", branch_includes: ["main"], branch_excludes: [] as string[], deploy_command: "npx wrangler deploy", branch: "main" },
   { trigger_name: "Preview other branches", branch_includes: ["*"], branch_excludes: ["main"], deploy_command: "npx wrangler versions upload", branch: "dev" },

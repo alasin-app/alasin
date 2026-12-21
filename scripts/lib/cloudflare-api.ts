@@ -2,7 +2,8 @@
 // Cloudflare's API, for what Wrangler has no command for (finding a domain's
 // zone, attaching a Worker's domain, Workers Builds). Uses Wrangler's login
 // (`wrangler auth token`) or CLOUDFLARE_API_TOKEN; Workers Builds, which
-// refuses Wrangler's login, a user API token in CLOUDFLARE_BUILDS_TOKEN.
+// refuses Wrangler's login, a user API token in CLOUDFLARE_BUILDS_TOKEN, which
+// is also the build token the builds deploy with.
 // Tokens are kept in memory only, never written or printed.
 
 import { lookup, Resolver } from "node:dns/promises";
@@ -21,12 +22,15 @@ function apiToken(): string {
   return (token = value);
 }
 
-/** The user API token for Workers Builds (Workers CI: Edit, Workers: read), or an error saying how to set it. */
+/**
+ * The user API token for Workers Builds, or an error saying how to set it.
+ * create-site also registers it as the build token the site builds deploy with (#308).
+ */
 export function buildsToken(): string {
   const value = process.env.CLOUDFLARE_BUILDS_TOKEN;
   if (!value) {
     throw new Error(
-      "Workers Builds needs a user API token (My Profile → API Tokens: Workers CI · Edit and Workers · Metadata Read-only) in CLOUDFLARE_BUILDS_TOKEN.\n" +
+      "Workers Builds needs a user API token in CLOUDFLARE_BUILDS_TOKEN, made under My Profile → API Tokens with the permissions in the wiki's New Site, step 3.\n" +
         "Set it without it showing or staying in the shell's history:  read -rs CLOUDFLARE_BUILDS_TOKEN && export CLOUDFLARE_BUILDS_TOKEN",
     );
   }

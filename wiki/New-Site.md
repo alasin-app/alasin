@@ -36,27 +36,41 @@ Cloudflare builds the site from its repository with **Workers Builds**, which us
    - an organisation: the organisation's **Settings → GitHub Apps** (under *Third-party Access*).
 2. Look for **Cloudflare Workers and Pages**.
    - **It's there:** click **Configure**. Under **Repository access**, *All repositories* needs nothing more. With *Only select repositories*, the new repository has to be added once step 5 has created it (`create-site` stops at the Site Worker step until then; see [Troubleshooting](Troubleshooting.md)), or switch to *All repositories* now.
-   - **It's not there:** in the Cloudflare dashboard, open **Workers & Pages → Create** → **Import a repository** (or, with an existing Worker: the Worker → **Settings → Builds → Connect**), choose **GitHub**, and when GitHub asks where to install the app, pick **the repository's owner** (the organisation, if it's one). You can cancel the rest afterwards: the app stays installed. Connecting a Worker this way also creates the account's first *build token* (see step 4).
+   - **It's not there:** in the Cloudflare dashboard, open **Workers & Pages → Create** → **Import a repository** (or, with an existing Worker: the Worker → **Settings → Builds → Connect**), choose **GitHub**, and when GitHub asks where to install the app, pick **the repository's owner** (the organisation, if it's one). You can cancel the rest afterwards: the app stays installed. Connecting a Worker this way also creates a build token of its own; `create-site` doesn't use it (step 4).
 
 ## 3. Create the Workers Builds API token
 
-Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API token** to connect the repository. You'll use it once.
+Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API token** to connect the repository. The same token is also the *build token* the site's builds deploy with: `create-site` registers it for that once (as *Alasin builds*), so keep it. One token serves every site in the account.
 
 1. In the Cloudflare dashboard: your profile icon (top right) → **My Profile** → **API Tokens** → **Create Token** → **Create Custom Token** (*Get started*).
 
-   It must be under **My Profile**. A token made under *Manage Account → Account API Tokens* looks the same but is refused with `Invalid token`.
-2. **Token name:** `Alasin create-site (Workers Builds)`.
-3. **Permissions**, two rows:
+   It must be under **My Profile**. A token made under *Manage Account → Account API Tokens* looks the same but is refused with `Invalid token`: Workers Builds accepts only user tokens for now.
+2. **Token name:** `Alasin builds`.
+3. **Permissions.** What every site's build needs, and what `create-site` connects the repository with:
 
    | | | |
    | --- | --- | --- |
-   | Account | **Workers Builds Configuration** | **Edit** |
-   | Account | **Workers Scripts** | **Read** |
+   | Account | **Workers Builds Configuration** (in the newer picker: **Workers CI**) | **Edit** |
+   | Account | **Workers Scripts** | **Edit** |
+   | Account | **Account Settings** | **Read** |
+   | User | **User Details** | **Read** |
+   | User | **Memberships** | **Read** |
 
-   In the newer permission picker, the same permissions are called **Workers CI** (Edit) and **Workers** (Metadata Read-only). Don't use templates such as *Edit Cloudflare Workers*: they grant much more.
-4. **Account Resources:** *Include* → your account.
-5. **TTL:** a week or two is enough.
-6. **Continue to summary**: exactly those two permissions → **Create Token**. Copy the token (it's shown once).
+   That's enough for a site made by `create-site`: its build uploads only the site's files, and `create-site` gives it its domain. One token serves every site in the account, so if any site's own `wrangler.jsonc` deploys more, add what that needs:
+
+   | The site's `wrangler.jsonc` has | Add |
+   | --- | --- |
+   | `r2_buckets` | Account · **Workers R2 Storage** · Edit |
+   | `kv_namespaces` | Account · **Workers KV Storage** · Edit |
+   | `routes` (its own domain, `custom_domain`) | Zone · **Workers Routes** · Edit, Zone · **SSL and Certificates** · Edit |
+   | `send_email` | Zone · **Email Routing Rules** · Edit, Account · **Email Routing Account Rules** · Read |
+
+   A build token made in the dashboard (`Workers Builds – <date>`) has all of these and many more (AI, D1, Queues, Containers…) for all zones of all your accounts; this one has only what the sites use.
+4. **Account Resources:** *Include* → your account. **Zone Resources** (only with a Zone permission): *Include* → *All zones from an account* → your account.
+
+   An existing token, such as one made for connecting sites before, can be edited to this instead (**Edit**: the permissions change, the value stays).
+5. **TTL:** none. The builds stop deploying when it expires; replace it on purpose instead ([Rotating the token](#rotating-the-token)).
+6. **Continue to summary** → **Create Token**. Copy the token (it's shown once) and keep it in your password manager.
 7. In the terminal, store it for this session only, without it showing on screen or staying in the shell's history:
 
    ```sh
@@ -74,9 +88,16 @@ Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API
 
 Run the following steps in **this same terminal**: the token lasts only there.
 
-## 4. Build tokens (nothing to do, usually)
+## 4. Sites made before this token (once)
 
-Workers Builds deploys with a separate *build token* of the account. Connecting any Worker in the dashboard creates one, and an account can have several, some of them deleted or rolled. When there are several, `create-site` lists them and asks which to use; to see which still work, open any connected Worker → **Settings → Builds → API token**. If none works, create one there (**Create new token**) before step 5.
+Sites connected before `create-site` used this token deploy with build tokens made in the dashboard (`Workers Builds – <date>` under **My Profile → API Tokens**). To move them all onto it, run once, with `CLOUDFLARE_BUILDS_TOKEN` set:
+
+```sh
+npm run create-site -- --rotate-build-token --dry-run    # the plan only
+npm run create-site -- --rotate-build-token
+```
+
+It lists each other build token the account's Workers still deploy with, and which Workers use it, and asks for each whether to move all of them to *Alasin builds*. Say yes only if this token has the permissions those Workers' builds need (step 3); a Worker that isn't a site, or needs more, can stay on its own build token. Then it lists the build tokens no Worker's builds use any more: delete those under **My Profile → API Tokens** once you're sure nothing else uses them. A new account has nothing to move: skip this step.
 
 ## 5. Run `create-site`
 
@@ -102,7 +123,7 @@ Answer **y** to *Create the new items (N) now?*. It then works through these ste
 
 1. **Buckets:** created; the media bucket gets its domain.
 2. **Site repository:** created from the skeleton site, and cloned to `deployments/<site>/site/`. It has a `main` branch, which is the site, and a `dev` branch, which Cloudflare builds as a preview at its own address.
-3. **Site Worker:** created, given the site's domain, and connected to the repository. If the account has several build tokens, it asks which to use (step 4). The first build starts. It prints the site's address.
+3. **Site Worker:** created, given the site's domain, and connected to the repository; the builds deploy with your token (step 3). The first build starts. It prints the site's address.
 4. **Alasin, production (1 of 1)**: Alasin's setup runs in the same terminal:
    - *Is this right?* shows the Worker, address and branch: answer **Y**.
    - *Also allow logins from local development (`http://localhost:8787`)?*: **N**.
@@ -124,7 +145,7 @@ If a new domain says *This site can't be reached* (`DNS_PROBE_FINISHED_NXDOMAIN`
 
 ## 7. Tidy up
 
-- **Delete the Workers Builds API token** (**My Profile → API Tokens**), or let it expire. It's only needed while connecting a site.
+- **Keep the Workers Builds API token**: the builds deploy with it. Deleting it stops every site's builds.
 - **Invite your authors:** as collaborators with **Write** access on the site repository (see [Users and Access](Users-and-Access.md)). They sign in to the app with GitHub.
 - **Back up** `deployments/<site>/` (see [Configuration Files](Configuration-Files.md)).
 - Optionally, give the GitHub App a logo: on its settings page, **Display information → Upload a logo**, with [`icons/alasin-logo-512.png`](https://github.com/alasin-app/alasin/blob/main/icons/alasin-logo-512.png).
@@ -134,5 +155,19 @@ If a new domain says *This site can't be reached* (`DNS_PROBE_FINISHED_NXDOMAIN`
 - **Run it again** any time with `npm run create-site -- --site <site>` (or `--config <folder>/alasin.toml` for a deployment kept elsewhere, see [Configuration Files](Configuration-Files.md#backing-up)): it asks nothing already answered and continues where a stopped run left off.
 - **Saves start builds** on a site made before `create-site` excluded the drafts, archive and Bin folders from its builds: run it again with `CLOUDFLARE_BUILDS_TOKEN` set ([step 3](#3-create-the-workers-builds-api-token)). It changes only the build watch paths, and starts no build. It does the same after these folders are renamed in the site's settings.
 - **Update Alasin** when a release appears: [Updating](Updating.md).
+- **Rotating the token:** see [below](#rotating-the-token).
 - **Remove the site** with everything `create-site` made: [Removing a Site](Removing-a-Site.md).
 - **Attach files** such as PDF documents to posts and pages: set `[files] accepted_types = ["application/pdf"]` in the site's settings and deploy Alasin again ([Configuration](Configuration.md#files)). Writers then get *Attach file*. A site made by `create-site` since this release has the link render hook that sends these links to the media domain. An older one needs `layouts/_default/_markup/render-link.html` from [the skeleton](https://github.com/alasin-app/alasin/blob/main/templates/site/layouts/_default/_markup/render-link.html) copied into its repository first.
+
+## Rotating the token
+
+To replace the Workers Builds API token's value (yearly, or if it may have leaked):
+
+1. **My Profile → API Tokens** → the token → **Roll**. Copy the new value into your password manager.
+2. Set it in the terminal (step 3, item 7) and run:
+
+   ```sh
+   npm run create-site -- --rotate-build-token
+   ```
+
+   It shows its plan and asks first (`--dry-run` shows only the plan). It registers the new value as the build token, switches every site's builds to it, and deletes the old registration, so the old value is stored nowhere. Until then, builds fail with *The build token selected for this build has been deleted or rolled*; after it, **Retry build** on any that failed.

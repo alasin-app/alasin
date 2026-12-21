@@ -3,6 +3,7 @@
 // npm run create-site [-- --site <name> | --config <folder>/alasin.toml] [--dry-run] [--yes]
 // npm run create-site -- --site <name> | --config <path> --reset-dev
 // npm run create-site -- --site <name> | --config <path> --remove | --remove-dev [--dry-run]
+// npm run create-site -- --rotate-build-token [--dry-run] [--yes]
 //
 // The deployment's files are in deployments/<site>/, or with --config in that
 // alasin.toml's folder (#538): for a deployment kept outside the Alasin clone.
@@ -22,7 +23,9 @@
 // after each step, so a re-run (--site <name> or --config) asks nothing already answered
 // and continues where it stopped. Then the site Worker: created, given the
 // site's domain, and connected to the repository with Workers Builds (needs a
-// user API token in CLOUDFLARE_BUILDS_TOKEN); for dev, the sample content;
+// user API token in CLOUDFLARE_BUILDS_TOKEN, which it also registers as the
+// account's build token the builds deploy with; after that token is rolled,
+// --rotate-build-token registers the new value and switches the builds to it); for dev, the sample content;
 // a test site (environment "test": production-shaped, on its own domains)
 // gets the sample content on main and the DEV badge, and --reset-dev resets main;
 // and last Alasin itself: its alasin.toml and wrangler.toml in the
@@ -36,6 +39,7 @@ import { DEPLOYMENTS, repoRoot } from "./lib/args";
 import { capture } from "./lib/proc";
 import {
   alreadyDeployedWarning,
+  BUILD_TOKEN_NAME,
   buildPathExcludes,
   type ContentFolders,
   type Environment,
@@ -60,7 +64,7 @@ import {
 } from "./lib/create-site";
 import { accountId, cloudflareApi, deleteObject, hostnameInUse, listObjects, zoneFor } from "./lib/cloudflare-api";
 import { creditsPage, jpegSize, missingVariants, type SampleFile, sampleUploads } from "./lib/sample-content";
-import { attachDomain, type BuildToken, connectBuilds, createPlaceholderWorker, setBuildPathExcludes } from "./lib/site-worker";
+import { attachDomain, buildTokenRegistration, connectBuilds, createPlaceholderWorker, planRotation, rotateBuildToken, setBuildPathExcludes } from "./lib/site-worker";
 import { loadDeployment } from "./lib/config";
 import { configSchema } from "../src/shared/config/schema";
 import { siteConfigFor } from "./lib/site-config";
@@ -101,7 +105,7 @@ function writeState(state: SiteState) {
   writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boolean; yes: boolean; resetDev: boolean; remove?: RemoveMode } {
+function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boolean; yes: boolean; resetDev: boolean; rotate: boolean; remove?: RemoveMode } {
   const swallowed = swallowedOptions(process.env);
   if (swallowed.length) throw new Error(swallowedOptionsMessage("create-site", swallowed));
   let site: string | undefined;
@@ -109,19 +113,21 @@ function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boole
   let dryRun = false;
   let yes = false;
   let resetDev = false;
+  let rotate = false;
   let remove: RemoveMode | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--dry-run") dryRun = true;
     else if (a === "--yes") yes = true;
     else if (a === "--reset-dev") resetDev = true;
+    else if (a === "--rotate-build-token") rotate = true;
     else if (a === "--remove") remove = "all";
     else if (a === "--remove-dev") remove = "dev";
     else if (a === "--site") site = argv[++i];
     else if (a.startsWith("--site=")) site = a.slice(7);
     else if (a === "--config") config = argv[++i] ?? "";
     else if (a.startsWith("--config=")) config = a.slice(9);
-    else throw new Error(`Unexpected argument ${a}. Options: --site <name>, --config <alasin.toml>, --dry-run, --yes, --reset-dev, --remove, --remove-dev.`);
+    else throw new Error(`Unexpected argument ${a}. Options: --site <name>, --config <alasin.toml>, --dry-run, --yes, --reset-dev, --remove, --remove-dev, --rotate-build-token.`);
   }
   if (site === undefined && argv.includes("--site")) throw new Error("--site needs a value");
   const target = chooseCreateSiteTarget({
@@ -135,7 +141,10 @@ function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boole
   if (resetDev && !target) throw new Error("--reset-dev needs --site <name> or --config <alasin.toml>: the site whose dev content to reset.");
   if (remove && !target) throw new Error("--remove and --remove-dev need --site <name> or --config <alasin.toml>: the site to remove.");
   if (remove && resetDev) throw new Error("Give --reset-dev or a removal, not both.");
-  return { target, dryRun, yes, resetDev, ...(remove ? { remove } : {}) };
+  if (rotate && (remove || resetDev || site !== undefined || config !== undefined)) {
+    throw new Error("--rotate-build-token goes alone: it switches every site's builds, whatever the deployment.");
+  }
+  return { target: rotate ? null : target, dryRun, yes, resetDev, rotate, ...(remove ? { remove } : {}) };
 }
 
 async function askAnswers(previous: SiteState | null): Promise<SiteState> {
@@ -326,34 +335,6 @@ function createRepository(state: SiteState, items: Item[]) {
   runVisible("git", ["fetch", "--quiet", "origin"], dir);
   runVisible("git", ["branch", "--quiet", "--track", "dev", "origin/dev"], dir);
   ok(`${state.owner}/${state.repo}: created (private), with main and dev; cloned in ${shown}/`);
-}
-
-/** The build token Workers Builds deploys with: CLOUDFLARE_BUILD_TOKEN_NAME, or asked from the list. */
-async function chooseBuildToken(tokens: BuildToken[]): Promise<BuildToken> {
-  const name = (t: BuildToken) => t.build_token_name || t.build_token_uuid;
-  const wanted = process.env.CLOUDFLARE_BUILD_TOKEN_NAME;
-  if (wanted) {
-    const found = tokens.find((t) => name(t) === wanted);
-    if (!found) throw new Error(`No build token named "${wanted}". There are: ${tokens.map(name).join(", ")}`);
-    return found;
-  }
-  step("Build token");
-  info("The account has several Workers Builds tokens (the tokens builds deploy with). Some may have been deleted or rolled:");
-  info("check under Workers & Pages → any connected Worker → Settings → Builds → API token which ones still work.");
-  tokens.forEach((t, i) => info(`  ${i + 1}. ${name(t)}`));
-  info("  0. None of these works");
-  const n = await ask("Which one", { validate: (v) => (/^\d+$/.test(v) && +v <= tokens.length ? null : `a number from 0 to ${tokens.length}`) });
-  if (n === "0") {
-    throw new Error(
-      [
-        "Make a new build token in the dashboard, then run create-site again and choose it:",
-        "  Workers & Pages → the site Worker → Settings → Builds → API token → Create new token → Save.",
-        "  (Or set CLOUDFLARE_BUILD_TOKEN_NAME to its name to choose it without asking.)",
-        "The site Worker and everything before it are kept; the next run continues with Workers Builds.",
-      ].join("\n"),
-    );
-  }
-  return tokens[+n - 1]!;
 }
 
 /** Runs one of Alasin's scripts (setup, deploy) in this terminal, as if started on its own. */
@@ -676,17 +657,20 @@ async function create(state: SiteState, plan: PlannedItem[]) {
   const buildsKey = `builds:${worker.name}`;
   const pathExcludes = sitePathExcludes(state);
   if (mine(worker) && mine(repo) && !state.created.includes(buildsKey)) {
-    const builds = await connectBuilds(worker.name, repo.name, pathExcludes, chooseBuildToken);
+    const registration = await buildTokenRegistration();
+    if (registration.registered) ok(`CLOUDFLARE_BUILDS_TOKEN registered as the account's build token ("${BUILD_TOKEN_NAME}"): the builds deploy with it`);
+    if (registration.expiresOn) warn(`CLOUDFLARE_BUILDS_TOKEN expires on ${registration.expiresOn}: the builds stop deploying then. Give it no expiry (New Site, step 3).`);
+    const builds = await connectBuilds(worker.name, repo.name, pathExcludes, registration.buildToken);
     state.buildPathExcludes = pathExcludes;
     made(buildsKey);
     ok(`${repo.name} connected with Workers Builds: main → production, other branches → previews`);
     info(`  A commit that changes only ${pathExcludes.join(", ")} doesn't start a build.`);
     for (const b of builds) info(`  build of ${b.branch} started (${b.build})`);
     info("  Follow them in the dashboard: Workers & Pages → the site Worker → Deployments / Builds.");
-    info("  If they fail right after Initializing with \"The build token … has been deleted or rolled\", choose or create another");
-    info("  under Settings → Builds → API token and retry the builds there.");
+    info("  If they fail right after Initializing with \"The build token … has been deleted or rolled\", CLOUDFLARE_BUILDS_TOKEN was rolled:");
+    info("  run npm run create-site -- --rotate-build-token with its new value, then retry the builds there.");
   } else if (state.created.includes(buildsKey)) {
-    ok(`${worker.name}: connected with Workers Builds (to connect again, e.g. with another build token, remove "${buildsKey}" from create-site.json)`);
+    ok(`${worker.name}: connected with Workers Builds (to connect again, remove "${buildsKey}" from create-site.json)`);
     if (samePaths(state.buildPathExcludes, pathExcludes)) ok(`${worker.name}: commits that change only ${pathExcludes.join(", ")} don't start a build`);
     else if (!process.env.CLOUDFLARE_BUILDS_TOKEN) {
       warn(`${worker.name}: commits that change only ${pathExcludes.join(", ")} still start a build. Setting that needs CLOUDFLARE_BUILDS_TOKEN.`);
@@ -715,9 +699,43 @@ async function create(state: SiteState, plan: PlannedItem[]) {
   else warn("Alasin itself is set up once the site Worker is connected with Workers Builds (the dev site's address is needed).");
 }
 
+/** --rotate-build-token: the plan, a confirmation, then the switch (#308). */
+async function rotate(dryRun: boolean, yes: boolean) {
+  step("Build token");
+  const plan = await planRotation();
+  const name = (t: { build_token_name?: string; build_token_uuid: string }) => t.build_token_name || t.build_token_uuid;
+  const workers = (ts: { worker: string }[]) => [...new Set(ts.map((t) => t.worker))].join(", ");
+  info(`CLOUDFLARE_BUILDS_TOKEN's value is registered anew as "${BUILD_TOKEN_NAME}"${plan.old.length ? `; its ${plan.old.length} old registration${plan.old.length > 1 ? "s are" : " is"} then deleted` : ""}.`);
+  if (plan.switch.length) info(`Switched to it (on an old registration of this token): ${workers(plan.switch)}`);
+  for (const o of plan.others) info(`On build token "${name(o.token)}": ${workers(o.triggers)} (${o.triggers.length} trigger${o.triggers.length > 1 ? "s" : ""})`);
+  if (!plan.switch.length && !plan.others.length) info("No Worker's builds to switch.");
+  if (plan.expiresOn) warn(`CLOUDFLARE_BUILDS_TOKEN expires on ${plan.expiresOn}: the builds stop deploying then. Give it no expiry.`);
+  if (dryRun) return;
+  const move: string[] = [];
+  for (const o of plan.others) {
+    const agreed = yes || (await confirm(`Move ${workers(o.triggers)} from "${name(o.token)}" to "${BUILD_TOKEN_NAME}"? Only if this token has the permissions their builds need`, false));
+    if (agreed) move.push(o.token.build_token_uuid);
+  }
+  if (!yes && !(await confirm("Rotate now?", false))) {
+    info("Stopped. Nothing was changed.");
+    return;
+  }
+  const { switched, unused } = await rotateBuildToken(plan, move);
+  ok(`Registered as "${BUILD_TOKEN_NAME}"; ${switched} trigger(s) switched${plan.old.length ? "; old registration deleted: the rolled-away value is stored nowhere" : ""}`);
+  if (unused.length) {
+    info(`Build tokens no Worker's builds use any more: ${unused.join(", ")}.`);
+    info("  Delete them under My Profile → API Tokens, if nothing else uses them.");
+  }
+  info("A build that failed with the old value: retry it in the dashboard (the site Worker → Deployments / Builds).");
+}
+
 async function main() {
   const args = parse(process.argv.slice(2));
   console.log(bold("Alasin create-site") + dim(args.dryRun ? " (dry run)" : ""));
+  if (args.rotate) {
+    await rotate(args.dryRun, args.yes);
+    return;
+  }
   target = args.target;
   // With --config the folder is known before the repository's name; with --site the name gives the folder.
   const named = target ? (target.kind === "site" ? target.site : "") : undefined;

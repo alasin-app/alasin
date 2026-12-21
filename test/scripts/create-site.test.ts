@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   alreadyDeployedWarning,
   BUILD_TRIGGERS,
+  registrationsOf,
+  onOldRegistration,
+  otherTokensInUse,
   buildPathExcludes,
   cloudflareName,
   type Existing,
@@ -251,5 +254,34 @@ describe("creating a site", () => {
     const dev = { ...state, environments: ["dev" as const], domains: {}, title: undefined };
     expect(skeletonValuesFor(dev, siteItems(dev))).toMatchObject({ SITE_URL: "", SITE_TITLE: "My.Site", MEDIA_URL: "https://pub-0123.r2.dev/", DEV_MEDIA_URL: "https://pub-0123.r2.dev/" });
     expect(() => skeletonValuesFor({ ...dev, devMediaUrl: undefined }, siteItems(dev))).toThrow("No media URL yet");
+  });
+});
+
+describe("the build token (#308)", () => {
+  const tokens = [
+    { build_token_uuid: "a", build_token_name: "Workers Builds", cloudflare_token_id: "t1" },
+    { build_token_uuid: "b", build_token_name: "Alasin builds", cloudflare_token_id: "t2" },
+    { build_token_uuid: "c", build_token_name: "Alasin builds", cloudflare_token_id: "t2" },
+    { build_token_uuid: "d" },
+  ];
+
+  it("finds the registrations of CLOUDFLARE_BUILDS_TOKEN by its id", () => {
+    expect(registrationsOf(tokens, "t2").map((t) => t.build_token_uuid)).toEqual(["b", "c"]);
+    expect(registrationsOf(tokens, "t9")).toEqual([]);
+  });
+
+  it("switches triggers on an old registration, and groups the rest by build token", () => {
+    const triggers = [
+      { trigger_name: "x", build_token_uuid: "b" },
+      { trigger_name: "y", build_token_uuid: "a" },
+      { trigger_name: "z", build_token_uuid: "a" },
+      { trigger_name: "w", build_token_uuid: "d" },
+      { trigger_name: "No token" },
+    ];
+    expect(onOldRegistration(triggers, ["b", "c"])).toEqual([triggers[0]]);
+    expect([...otherTokensInUse(triggers, ["b", "c"])]).toEqual([
+      ["a", [triggers[1], triggers[2]]],
+      ["d", [triggers[3]]],
+    ]);
   });
 });
