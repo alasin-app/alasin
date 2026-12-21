@@ -63,7 +63,7 @@ Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API
    | `r2_buckets` | Account · **Workers R2 Storage** · Edit |
    | `kv_namespaces` | Account · **Workers KV Storage** · Edit |
    | `routes` (its own domain, `custom_domain`) | Zone · **Workers Routes** · Edit, Zone · **SSL and Certificates** · Edit |
-   | `send_email` | Zone · **Email Routing Rules** · Edit, and the account's Email Routing rule permission |
+   | `send_email` | Zone · **Email Routing Rules** · Edit, Account · **Email Routing Account Rules** · Read |
 
    A build token made in the dashboard (*Workers Builds – <date>*) has all of these and many more (AI, D1, Queues, Containers…) for all zones of all your accounts; this one has only what the sites use.
 4. **Account Resources:** *Include* → your account. **Zone Resources** (only with a Zone permission): *Include* → *All zones from an account* → your account.
