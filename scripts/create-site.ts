@@ -16,17 +16,17 @@
 // changed. Then, after a confirmation (--yes skips it), it creates what's new:
 // the buckets (the dev media bucket with its public r2.dev URL, production's
 // with its domain), and the private site repository from the skeleton, with
-// main and a dev branch, cloned to deployments/<site>/site/.
+// main and a dev branch, cloned to site/ in the deployment's folder.
 //
-// Answers and what was made are kept in deployments/<site>/create-site.json
+// Answers and what was made are kept in the folder's create-site.json
 // after each step, so a re-run (--site <name> or --config) asks nothing already answered
 // and continues where it stopped. Then the site Worker: created, given the
 // site's domain, and connected to the repository with Workers Builds (needs a
 // user API token in CLOUDFLARE_BUILDS_TOKEN); for dev, the sample content;
 // a test site (environment "test": production-shaped, on its own domains)
 // gets the sample content on main and the DEV badge, and --reset-dev resets main;
-// and last Alasin itself: its alasin.toml and wrangler.toml in
-// deployments/<site>/, then npm run setup and npm run deploy for each
+// and last Alasin itself: its alasin.toml and wrangler.toml in the
+// deployment's folder, then npm run setup and npm run deploy for each
 // environment (setup creates the GitHub App in the browser).
 
 import { spawnSync } from "node:child_process";

@@ -15,7 +15,7 @@ import { parse as parseToml } from "smol-toml";
 
 export type Environment = "production" | "dev";
 
-/** What create-site asked, and what it made: deployments/<site>/create-site.json. No secrets. */
+/** What create-site asked, and what it made: create-site.json in the deployment's folder. No secrets. */
 export interface SiteState {
   version: 1;
   owner: string;

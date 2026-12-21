@@ -59,7 +59,7 @@ After testing, put the test site back to its sample content:
 npm run create-site -- --site <site> --reset-dev
 ```
 
-It lists what it will replace and asks for the repository name. The `dev` branch gets `main`'s files plus the sample content in one new commit (what was done in the dev app is undone; history is kept), and the dev buckets get the sample photos again. Production isn't touched. The site clone in `deployments/<site>/site/` must have no uncommitted changes.
+It lists what it will replace and asks for the repository name. The `dev` branch gets `main`'s files plus the sample content in one new commit (what was done in the dev app is undone; history is kept), and the dev buckets get the sample photos again. Production isn't touched. The site clone in `deployments/<site>/site/` must have no uncommitted changes. (For a deployment kept outside `deployments/`, use `--config <folder>/alasin.toml` instead of `--site <site>` here and below.)
 
 ### Removing it
 

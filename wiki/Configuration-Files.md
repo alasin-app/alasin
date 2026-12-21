@@ -21,7 +21,7 @@ npm run sites                      # lists the deployments with their sites, Wor
 npm run deploy -- --site my-site
 ```
 
-Without `--site`, the commands use `./alasin.toml`. If there's none and `deployments/` has exactly one site, they use that one and say so; with several, they ask for `--site`.
+Without `--site`, the commands use `./alasin.toml`. If there's none and `deployments/` has exactly one site, they use that one and say so; with several, they ask for `--site`. `create-site` is the exception: without `--site` or `--config` it starts a new site.
 
 ## Backing up
 
