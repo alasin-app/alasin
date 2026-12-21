@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountId, buildsToken, cloudflareApi, zoneFor } from "./cloudflare-api";
-import { adoptable, BUILD_TOKEN_NAME, BUILD_TRIGGERS, type BuildToken, onOldRegistration, registrationsOf, samePaths } from "./create-site";
+import { BUILD_TOKEN_NAME, BUILD_TRIGGERS, type BuildToken, onOldRegistration, otherTokensInUse, registrationsOf, samePaths } from "./create-site";
 import { capture } from "./proc";
 
 /** Creates the Worker with a one-page placeholder, until its first build replaces it. */
@@ -89,11 +89,10 @@ export async function buildTokenRegistration(): Promise<{ buildToken: BuildToken
   return { buildToken: await register(api, id), registered: true, ...extra };
 }
 
-/** One trigger rotation would switch, with the Worker it builds and the build token it uses now. */
-export interface TriggerSwitch {
+/** A Worker's trigger and the build token it deploys with now. */
+export interface WorkerTrigger {
   worker: string;
   trigger: Trigger;
-  from: string;
 }
 
 export interface RotationPlan {
@@ -104,18 +103,16 @@ export interface RotationPlan {
   /** The registrations of CLOUDFLARE_BUILDS_TOKEN: deleted once their triggers are switched. */
   old: BuildToken[];
   /** Triggers on an old registration: always switched. */
-  switch: TriggerSwitch[];
-  /** create-site's triggers (by name) on another build token: switched only if the user agrees. */
-  adopt: TriggerSwitch[];
-  /** Build tokens other Workers' triggers still use. */
-  inUse: Set<string>;
+  switch: WorkerTrigger[];
+  /** Triggers on other build tokens, by build token: each token's moved only if the user agrees. */
+  others: { token: BuildToken; triggers: WorkerTrigger[] }[];
 }
 
 /**
  * What --rotate-build-token would do, changing nothing: after
  * CLOUDFLARE_BUILDS_TOKEN was rolled (or the first time it's used), the
- * triggers to switch to a new registration of its value, and the old
- * registrations to delete.
+ * triggers to switch to a new registration of its value, the old
+ * registrations to delete, and the other build tokens still in use.
  */
 export async function planRotation(): Promise<RotationPlan> {
   const api = buildsApi();
@@ -123,32 +120,34 @@ export async function planRotation(): Promise<RotationPlan> {
   const tokens = await api<BuildToken[]>("/builds/tokens");
   const old = registrationsOf(tokens, id);
   const oldIds = old.map((t) => t.build_token_uuid);
-  const label = (uuid?: string) => tokens.find((t) => t.build_token_uuid === uuid)?.build_token_name || uuid || "none";
-  const plan: RotationPlan = { tokenId: id, ...(expiresOn ? { expiresOn } : {}), tokens, old, switch: [], adopt: [], inUse: new Set() };
+  const all: WorkerTrigger[] = [];
   // Wrangler's login lists the Workers: the Builds token may not be allowed to.
   const scripts = await cloudflareApi<{ id: string; tag: string }[]>(`/accounts/${accountId()}/workers/scripts`);
   for (const s of scripts) {
     const triggers = await api<Trigger[]>(`/builds/workers/${s.tag}/triggers`).catch(() => [] as Trigger[]);
-    const mine = onOldRegistration(triggers, oldIds);
-    const theirs = adoptable(triggers, oldIds);
-    plan.switch.push(...mine.map((trigger) => ({ worker: s.id, trigger, from: label(trigger.build_token_uuid) })));
-    plan.adopt.push(...theirs.map((trigger) => ({ worker: s.id, trigger, from: label(trigger.build_token_uuid) })));
-    for (const t of triggers) if (t.build_token_uuid && !mine.includes(t) && !theirs.includes(t)) plan.inUse.add(t.build_token_uuid);
+    all.push(...triggers.map((trigger) => ({ worker: s.id, trigger })));
   }
-  return plan;
+  const switching = new Set(onOldRegistration(all.map((a) => a.trigger), oldIds));
+  const groups = otherTokensInUse(all.map((a) => a.trigger), oldIds);
+  const others = [...groups.keys()].map((uuid) => ({
+    token: tokens.find((t) => t.build_token_uuid === uuid) ?? { build_token_uuid: uuid },
+    triggers: all.filter((a) => a.trigger.build_token_uuid === uuid),
+  }));
+  return { tokenId: id, ...(expiresOn ? { expiresOn } : {}), tokens, old, switch: all.filter((a) => switching.has(a.trigger)), others };
 }
 
 /**
  * Carries out a rotation plan: registers CLOUDFLARE_BUILDS_TOKEN's value,
- * switches the plan's triggers (and the adoptable ones, if `adopt`) to it,
- * then deletes the old registrations, so a rolled-away value is stored
- * nowhere. If registering fails, nothing has changed. Returns the build
- * tokens no trigger uses any more (for the user to delete; never deleted here).
+ * switches the plan's triggers, and those of the other build tokens in
+ * `move`, to it, then deletes the old registrations, so a rolled-away value
+ * is stored nowhere. If registering fails, nothing has changed. Returns the
+ * build tokens no trigger uses any more (for the user to delete; never deleted here).
  */
-export async function rotateBuildToken(plan: RotationPlan, adopt: boolean): Promise<{ unused: string[] }> {
+export async function rotateBuildToken(plan: RotationPlan, move: string[]): Promise<{ switched: number; unused: string[] }> {
   const api = buildsApi();
   const fresh = await register(api, plan.tokenId);
-  const switches = [...plan.switch, ...(adopt ? plan.adopt : [])];
+  const moved = plan.others.filter((o) => move.includes(o.token.build_token_uuid));
+  const switches = [...plan.switch, ...moved.flatMap((o) => o.triggers)];
   for (const { trigger: t } of switches) {
     await api(`/builds/triggers/${t.trigger_uuid}`, {
       method: "PATCH",
@@ -156,11 +155,10 @@ export async function rotateBuildToken(plan: RotationPlan, adopt: boolean): Prom
     });
   }
   for (const t of plan.old) await api(`/builds/tokens/${t.build_token_uuid}`, { method: "DELETE" });
-  const inUse = new Set(plan.inUse);
-  if (!adopt) for (const a of plan.adopt) if (a.trigger.build_token_uuid) inUse.add(a.trigger.build_token_uuid);
   const oldIds = plan.old.map((t) => t.build_token_uuid);
-  const unused = plan.tokens.filter((t) => !oldIds.includes(t.build_token_uuid) && !inUse.has(t.build_token_uuid)).map((t) => t.build_token_name || t.build_token_uuid);
-  return { unused };
+  const stillUsed = new Set(plan.others.filter((o) => !move.includes(o.token.build_token_uuid)).map((o) => o.token.build_token_uuid));
+  const unused = plan.tokens.filter((t) => !oldIds.includes(t.build_token_uuid) && !stillUsed.has(t.build_token_uuid)).map((t) => t.build_token_name || t.build_token_uuid);
+  return { switched: switches.length, unused };
 }
 
 /**

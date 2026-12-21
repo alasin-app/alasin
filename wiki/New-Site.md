@@ -46,21 +46,29 @@ Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API
 
    It must be under **My Profile**. A token made under *Manage Account → Account API Tokens* looks the same but is refused with `Invalid token`: Workers Builds accepts only user tokens for now.
 2. **Token name:** `Alasin builds`.
-3. **Permissions:**
+3. **Permissions.** What every site's build needs, and what `create-site` connects the repository with:
 
    | | | |
    | --- | --- | --- |
-   | Account | **Account Settings** | **Read** |
-   | Account | **Workers Scripts** | **Edit** |
-   | Account | **Workers KV Storage** | **Edit** |
-   | Account | **Workers R2 Storage** | **Edit** |
    | Account | **Workers Builds Configuration** (in the newer picker: **Workers CI**) | **Edit** |
-   | Zone | **Workers Routes** | **Edit** |
+   | Account | **Workers Scripts** | **Edit** |
+   | Account | **Account Settings** | **Read** |
    | User | **User Details** | **Read** |
    | User | **Memberships** | **Read** |
 
-   The first four and the last three are what the builds deploy with; *Workers Builds Configuration* is what `create-site` connects the repository with.
-4. **Account Resources:** *Include* → your account. **Zone Resources:** *Include* → *All zones from an account* → your account.
+   That's enough for a site made by `create-site`: its build uploads only the site's files, and `create-site` gives it its domain. One token serves every site in the account, so if any site's own `wrangler.jsonc` deploys more, add what that needs:
+
+   | The site's `wrangler.jsonc` has | Add |
+   | --- | --- |
+   | `r2_buckets` | Account · **Workers R2 Storage** · Edit |
+   | `kv_namespaces` | Account · **Workers KV Storage** · Edit |
+   | `routes` (its own domain, `custom_domain`) | Zone · **Workers Routes** · Edit, Zone · **SSL and Certificates** · Edit |
+   | `send_email` | Zone · **Email Routing Rules** · Edit, and the account's Email Routing rule permission |
+
+   A build token made in the dashboard (*Workers Builds – <date>*) has all of these and many more (AI, D1, Queues, Containers…) for all zones of all your accounts; this one has only what the sites use.
+4. **Account Resources:** *Include* → your account. **Zone Resources** (only with a Zone permission): *Include* → *All zones from an account* → your account.
+
+   An existing token, such as one made for connecting sites before, can be edited to this instead (**Edit**: the permissions change, the value stays).
 5. **TTL:** none. The builds stop deploying when it expires; replace it on purpose instead ([Rotating the token](#rotating-the-token)).
 6. **Continue to summary** → **Create Token**. Copy the token (it's shown once) and keep it in your password manager.
 7. In the terminal, store it for this session only, without it showing on screen or staying in the shell's history:
@@ -89,7 +97,7 @@ npm run create-site -- --rotate-build-token --dry-run    # the plan only
 npm run create-site -- --rotate-build-token
 ```
 
-It lists the Workers whose triggers are named as `create-site` names them (*Deploy main*, *Preview other branches*) with the build token each uses now, and asks before moving them to *Alasin builds*: say no if any of them isn't a site `create-site` made. Then it lists the build tokens no Worker's builds use any more: delete those under **My Profile → API Tokens** once you're sure nothing else uses them. A new account has nothing to move: skip this step.
+It lists each other build token the account's Workers still deploy with, and which Workers use it, and asks for each whether to move all of them to *Alasin builds*. Say yes only if this token has the permissions those Workers' builds need (step 3); a Worker that isn't a site, or needs more, can stay on its own build token. Then it lists the build tokens no Worker's builds use any more: delete those under **My Profile → API Tokens** once you're sure nothing else uses them. A new account has nothing to move: skip this step.
 
 ## 5. Run `create-site`
 

@@ -703,26 +703,25 @@ async function create(state: SiteState, plan: PlannedItem[]) {
 async function rotate(dryRun: boolean, yes: boolean) {
   step("Build token");
   const plan = await planRotation();
-  const line = (s: { worker: string; trigger: { trigger_name: string }; from: string }) => `  ${s.worker}: "${s.trigger.trigger_name}", now on ${s.from}`;
+  const name = (t: { build_token_name?: string; build_token_uuid: string }) => t.build_token_name || t.build_token_uuid;
+  const workers = (ts: { worker: string }[]) => [...new Set(ts.map((t) => t.worker))].join(", ");
   info(`CLOUDFLARE_BUILDS_TOKEN's value is registered anew as "${BUILD_TOKEN_NAME}"${plan.old.length ? `; its ${plan.old.length} old registration${plan.old.length > 1 ? "s are" : " is"} then deleted` : ""}.`);
-  if (plan.switch.length) {
-    info("Switched to it (they used an old registration of this token):");
-    for (const s of plan.switch) info(line(s));
-  }
-  if (plan.adopt.length) {
-    info("Triggers named as create-site names them, on another build token (sites made before this token, if they are create-site's):");
-    for (const s of plan.adopt) info(line(s));
-  }
-  if (!plan.switch.length && !plan.adopt.length) info("No Worker's builds to switch.");
+  if (plan.switch.length) info(`Switched to it (on an old registration of this token): ${workers(plan.switch)}`);
+  for (const o of plan.others) info(`On build token "${name(o.token)}": ${workers(o.triggers)} (${o.triggers.length} trigger${o.triggers.length > 1 ? "s" : ""})`);
+  if (!plan.switch.length && !plan.others.length) info("No Worker's builds to switch.");
   if (plan.expiresOn) warn(`CLOUDFLARE_BUILDS_TOKEN expires on ${plan.expiresOn}: the builds stop deploying then. Give it no expiry.`);
   if (dryRun) return;
-  const adopt = plan.adopt.length > 0 && (yes || (await confirm("Move those other triggers to it too? Only if those Workers are sites create-site made", false)));
+  const move: string[] = [];
+  for (const o of plan.others) {
+    const agreed = yes || (await confirm(`Move ${workers(o.triggers)} from "${name(o.token)}" to "${BUILD_TOKEN_NAME}"? Only if this token has the permissions their builds need`, false));
+    if (agreed) move.push(o.token.build_token_uuid);
+  }
   if (!yes && !(await confirm("Rotate now?", false))) {
     info("Stopped. Nothing was changed.");
     return;
   }
-  const { unused } = await rotateBuildToken(plan, adopt);
-  ok(`Registered as "${BUILD_TOKEN_NAME}"; ${plan.switch.length + (adopt ? plan.adopt.length : 0)} trigger(s) switched${plan.old.length ? "; old registration deleted: the rolled-away value is stored nowhere" : ""}`);
+  const { switched, unused } = await rotateBuildToken(plan, move);
+  ok(`Registered as "${BUILD_TOKEN_NAME}"; ${switched} trigger(s) switched${plan.old.length ? "; old registration deleted: the rolled-away value is stored nowhere" : ""}`);
   if (unused.length) {
     info(`Build tokens no Worker's builds use any more: ${unused.join(", ")}.`);
     info("  Delete them under My Profile → API Tokens, if nothing else uses them.");

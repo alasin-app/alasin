@@ -4,8 +4,8 @@ import {
   alreadyDeployedWarning,
   BUILD_TRIGGERS,
   registrationsOf,
-  adoptable,
   onOldRegistration,
+  otherTokensInUse,
   buildPathExcludes,
   cloudflareName,
   type Existing,
@@ -270,16 +270,18 @@ describe("the build token (#308)", () => {
     expect(registrationsOf(tokens, "t9")).toEqual([]);
   });
 
-  it("switches triggers on an old registration; offers create-site's own on other tokens separately", () => {
-    const [main, preview] = BUILD_TRIGGERS.map((t) => t.trigger_name);
+  it("switches triggers on an old registration, and groups the rest by build token", () => {
     const triggers = [
-      { trigger_name: "Something else", build_token_uuid: "b" },
-      { trigger_name: "Something else", build_token_uuid: "a" },
-      { trigger_name: main!, build_token_uuid: "a" },
-      { trigger_name: preview!, build_token_uuid: "c" },
+      { trigger_name: "x", build_token_uuid: "b" },
+      { trigger_name: "y", build_token_uuid: "a" },
+      { trigger_name: "z", build_token_uuid: "a" },
+      { trigger_name: "w", build_token_uuid: "d" },
       { trigger_name: "No token" },
     ];
-    expect(onOldRegistration(triggers, ["b", "c"])).toEqual([triggers[0], triggers[3]]);
-    expect(adoptable(triggers, ["b", "c"])).toEqual([triggers[2]]);
+    expect(onOldRegistration(triggers, ["b", "c"])).toEqual([triggers[0]]);
+    expect([...otherTokensInUse(triggers, ["b", "c"])]).toEqual([
+      ["a", [triggers[1], triggers[2]]],
+      ["d", [triggers[3]]],
+    ]);
   });
 });

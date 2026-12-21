@@ -331,13 +331,17 @@ export function onOldRegistration<T extends { build_token_uuid?: string }>(trigg
 }
 
 /**
- * create-site's own triggers (by name) deploying with some other build token,
- * such as one made in the dashboard before #308: rotation offers to move them
- * over, separately, since a Worker with the same trigger names may not be create-site's.
+ * The other build tokens Workers' triggers deploy with, each with its
+ * triggers: rotation asks for each whether to move all of them over (sites
+ * connected before #308 use a build token made in the dashboard).
  */
-export function adoptable<T extends { trigger_name: string; build_token_uuid?: string }>(triggers: T[], old: string[]): T[] {
-  const ours = new Set(BUILD_TRIGGERS.map((t) => t.trigger_name));
-  return triggers.filter((t) => ours.has(t.trigger_name) && !(t.build_token_uuid !== undefined && old.includes(t.build_token_uuid)));
+export function otherTokensInUse<T extends { build_token_uuid?: string }>(triggers: T[], old: string[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const t of triggers) {
+    if (t.build_token_uuid === undefined || old.includes(t.build_token_uuid)) continue;
+    groups.set(t.build_token_uuid, [...(groups.get(t.build_token_uuid) ?? []), t]);
+  }
+  return groups;
 }
 
 export const BUILD_TRIGGERS = [
