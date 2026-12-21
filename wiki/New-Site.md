@@ -65,7 +65,7 @@ Workers Builds doesn't accept Wrangler's login: `create-site` needs a **user API
    | `routes` (its own domain, `custom_domain`) | Zone · **Workers Routes** · Edit, Zone · **SSL and Certificates** · Edit |
    | `send_email` | Zone · **Email Routing Rules** · Edit, Account · **Email Routing Account Rules** · Read |
 
-   A build token made in the dashboard (*Workers Builds – <date>*) has all of these and many more (AI, D1, Queues, Containers…) for all zones of all your accounts; this one has only what the sites use.
+   A build token made in the dashboard (`Workers Builds – <date>`) has all of these and many more (AI, D1, Queues, Containers…) for all zones of all your accounts; this one has only what the sites use.
 4. **Account Resources:** *Include* → your account. **Zone Resources** (only with a Zone permission): *Include* → *All zones from an account* → your account.
 
    An existing token, such as one made for connecting sites before, can be edited to this instead (**Edit**: the permissions change, the value stays).
@@ -90,7 +90,7 @@ Run the following steps in **this same terminal**: the token lasts only there.
 
 ## 4. Sites made before this token (once)
 
-Sites connected before `create-site` used this token deploy with build tokens made in the dashboard (*Workers Builds – <date>* under **My Profile → API Tokens**). To move them all onto it, run once, with `CLOUDFLARE_BUILDS_TOKEN` set:
+Sites connected before `create-site` used this token deploy with build tokens made in the dashboard (`Workers Builds – <date>` under **My Profile → API Tokens**). To move them all onto it, run once, with `CLOUDFLARE_BUILDS_TOKEN` set:
 
 ```sh
 npm run create-site -- --rotate-build-token --dry-run    # the plan only
