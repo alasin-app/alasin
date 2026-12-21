@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
-// npm run create-site [-- --site <name>] [--dry-run] [--yes]
-// npm run create-site -- --site <name> --reset-dev
-// npm run create-site -- --site <name> --remove | --remove-dev [--dry-run]
+// npm run create-site [-- --site <name> | --config <folder>/alasin.toml] [--dry-run] [--yes]
+// npm run create-site -- --site <name> | --config <path> --reset-dev
+// npm run create-site -- --site <name> | --config <path> --remove | --remove-dev [--dry-run]
+//
+// The deployment's files are in deployments/<site>/, or with --config in that
+// alasin.toml's folder (#538): for a deployment kept outside the Alasin clone.
+// $ALASIN_SITE and $ALASIN_CONFIG work as in the other commands.
 //
 // Creates a new site with its environments (#251): asks for the site
 // repository, the Alasin name, the environments and production's domains,
@@ -12,22 +16,22 @@
 // changed. Then, after a confirmation (--yes skips it), it creates what's new:
 // the buckets (the dev media bucket with its public r2.dev URL, production's
 // with its domain), and the private site repository from the skeleton, with
-// main and a dev branch, cloned to deployments/<site>/site/.
+// main and a dev branch, cloned to site/ in the deployment's folder.
 //
-// Answers and what was made are kept in deployments/<site>/create-site.json
-// after each step, so a re-run (--site <name>) asks nothing already answered
+// Answers and what was made are kept in the folder's create-site.json
+// after each step, so a re-run (--site <name> or --config) asks nothing already answered
 // and continues where it stopped. Then the site Worker: created, given the
 // site's domain, and connected to the repository with Workers Builds (needs a
 // user API token in CLOUDFLARE_BUILDS_TOKEN); for dev, the sample content;
 // a test site (environment "test": production-shaped, on its own domains)
 // gets the sample content on main and the DEV badge, and --reset-dev resets main;
-// and last Alasin itself: its alasin.toml and wrangler.toml in
-// deployments/<site>/, then npm run setup and npm run deploy for each
+// and last Alasin itself: its alasin.toml and wrangler.toml in the
+// deployment's folder, then npm run setup and npm run deploy for each
 // environment (setup creates the GitHub App in the browser).
 
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { DEPLOYMENTS, repoRoot } from "./lib/args";
 import { capture } from "./lib/proc";
 import {
@@ -64,12 +68,24 @@ import { removalLines, removalSteps, type RemoveMode } from "./lib/removal";
 import { canDeleteRepos, DELETE_REPO_SCOPE, removeSite } from "./lib/site-removal";
 import { fillPlaceholders, PLACEHOLDER_FILES, unfilled } from "./lib/skeleton";
 import { parse as parseToml } from "smol-toml";
-import { SITE_NAME } from "./lib/deployments";
+import { chooseCreateSiteTarget, type CreateSiteTarget } from "./lib/deployments";
 import { swallowedOptions, swallowedOptionsMessage } from "./lib/npm-args";
 import * as cf from "./setup/cloudflare";
 import { ask, bold, closePrompt, confirm, dim, info, ok, red, step, warn } from "./setup/prompt";
 
-const statePath = (repo: string) => join(repoRoot, DEPLOYMENTS, repo, "create-site.json");
+/** The deployment named with --site or --config, or null for a new site in deployments/<repo>/. */
+let target: CreateSiteTarget | null = null;
+
+/** The deployment's folder: the --config file's folder, else deployments/<repo>/. */
+const dirFor = (repo: string) => (target?.kind === "config" ? target.dir : join(repoRoot, DEPLOYMENTS, repo));
+/** A path as shown in the output: from where the command runs. */
+const shown = (path: string) => relative(process.cwd(), path) || ".";
+/** The options that name this deployment again (absolute, for the scripts create-site runs). */
+const targetArgs = (repo: string) => (target?.kind === "config" ? ["--config", target.configPath] : ["--site", repo]);
+/** The same, as shown in the output. */
+const targetFlag = (repo: string) => (target?.kind === "config" ? `--config ${shown(target.configPath)}` : `--site ${repo}`);
+
+const statePath = (repo: string) => join(dirFor(repo), "create-site.json");
 
 function readState(repo: string): SiteState | null {
   const path = statePath(repo);
@@ -85,10 +101,11 @@ function writeState(state: SiteState) {
   writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-function parse(argv: string[]): { site?: string; dryRun: boolean; yes: boolean; resetDev: boolean; remove?: RemoveMode } {
+function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boolean; yes: boolean; resetDev: boolean; remove?: RemoveMode } {
   const swallowed = swallowedOptions(process.env);
   if (swallowed.length) throw new Error(swallowedOptionsMessage("create-site", swallowed));
   let site: string | undefined;
+  let config: string | undefined;
   let dryRun = false;
   let yes = false;
   let resetDev = false;
@@ -102,13 +119,23 @@ function parse(argv: string[]): { site?: string; dryRun: boolean; yes: boolean; 
     else if (a === "--remove-dev") remove = "dev";
     else if (a === "--site") site = argv[++i];
     else if (a.startsWith("--site=")) site = a.slice(7);
-    else throw new Error(`Unexpected argument ${a}. Options: --site <name>, --dry-run, --yes, --reset-dev, --remove, --remove-dev.`);
+    else if (a === "--config") config = argv[++i] ?? "";
+    else if (a.startsWith("--config=")) config = a.slice(9);
+    else throw new Error(`Unexpected argument ${a}. Options: --site <name>, --config <alasin.toml>, --dry-run, --yes, --reset-dev, --remove, --remove-dev.`);
   }
-  if (site !== undefined && !SITE_NAME.test(site)) throw new Error(`--site must be a site repository name, got "${site ?? ""}"`);
-  if (resetDev && !site) throw new Error("--reset-dev needs --site <name>: the site whose dev content to reset.");
-  if (remove && !site) throw new Error("--remove and --remove-dev need --site <name>: the site to remove.");
+  if (site === undefined && argv.includes("--site")) throw new Error("--site needs a value");
+  const target = chooseCreateSiteTarget({
+    root: repoRoot,
+    cwd: process.cwd(),
+    site,
+    config,
+    vars: { site: process.env.ALASIN_SITE || undefined, config: process.env.ALASIN_CONFIG || undefined },
+    path: { join, resolve, basename },
+  });
+  if (resetDev && !target) throw new Error("--reset-dev needs --site <name> or --config <alasin.toml>: the site whose dev content to reset.");
+  if (remove && !target) throw new Error("--remove and --remove-dev need --site <name> or --config <alasin.toml>: the site to remove.");
   if (remove && resetDev) throw new Error("Give --reset-dev or a removal, not both.");
-  return { site, dryRun, yes, resetDev, ...(remove ? { remove } : {}) };
+  return { target, dryRun, yes, resetDev, ...(remove ? { remove } : {}) };
 }
 
 async function askAnswers(previous: SiteState | null): Promise<SiteState> {
@@ -218,16 +245,17 @@ function repoFile(repository: string, path: string): string | null {
 
 /**
  * Names this site's existing deployment already uses: the Alasin Workers and
- * buckets in deployments/<repo>/wrangler.toml, and the site Worker in the site
+ * buckets in the deployment's wrangler.toml, and the site Worker in the site
  * repository's own Wrangler file.
  */
 function knownNames(state: SiteState): KnownNames {
   const known: KnownNames = {};
-  const local = join(DEPLOYMENTS, state.repo, "wrangler.toml");
+  const path = join(dirFor(state.repo), "wrangler.toml");
+  const local = shown(path);
   // A configuration create-site wrote itself holds its own names, not an earlier deployment's.
-  if (existsSync(join(repoRoot, local)) && !state.created.includes("config")) {
+  if (existsSync(path) && !state.created.includes("config")) {
     try {
-      Object.assign(known, namesFromAlasinWrangler(parseToml(readFileSync(join(repoRoot, local), "utf8")) as Record<string, unknown>, local));
+      Object.assign(known, namesFromAlasinWrangler(parseToml(readFileSync(path, "utf8")) as Record<string, unknown>, local));
     } catch {
       warn(`${local} can't be read: its names aren't used.`);
     }
@@ -279,11 +307,10 @@ function wrangler(args: string[]): string {
   return r.stdout + r.stderr;
 }
 
-/** The site repository: the skeleton filled in, committed to main, a dev branch, cloned in deployments/<site>/site/. */
+/** The site repository: the skeleton filled in, committed to main, a dev branch, cloned in the deployment's site/. */
 function createRepository(state: SiteState, items: Item[]) {
-  const dir = join(repoRoot, DEPLOYMENTS, state.repo, "site");
-  const shown = relative(repoRoot, dir);
-  if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${shown}/ isn't empty: move it away first (nothing was created on GitHub).`);
+  const dir = join(dirFor(state.repo), "site");
+  if (existsSync(dir) && readdirSync(dir).length) throw new Error(`${shown(dir)}/ isn't empty: move it away first (nothing was created on GitHub).`);
   cpSync(join(repoRoot, "templates", "site"), dir, { recursive: true });
   const values = skeletonValuesFor(state, items);
   for (const file of PLACEHOLDER_FILES) writeFileSync(join(dir, file), fillPlaceholders(readFileSync(join(dir, file), "utf8"), values));
@@ -344,13 +371,13 @@ function runScript(script: string, args: string[]) {
  */
 async function setUpAlasin(state: SiteState, plan: PlannedItem[], made: (key: string) => void) {
   step("Alasin");
-  const dir = join(repoRoot, DEPLOYMENTS, state.repo);
-  const shown = relative(repoRoot, dir);
+  const dir = dirFor(state.repo);
+  const where = shown(dir);
   const prod = state.environments.includes("production");
   const dev = state.environments.includes("dev");
   if (!state.created.includes("config")) {
     if (existsSync(join(dir, "alasin.toml")) || existsSync(join(dir, "wrangler.toml"))) {
-      warn(`${shown}/ already has an Alasin configuration create-site didn't write: it's left as it is. Set it up with npm run setup -- --site ${state.repo}.`);
+      warn(`${where}/ already has an Alasin configuration create-site didn't write: it's left as it is. Set it up with npm run setup -- ${targetFlag(state.repo)}.`);
       return;
     }
     let devAppUrl: string | undefined;
@@ -366,7 +393,7 @@ async function setUpAlasin(state: SiteState, plan: PlannedItem[], made: (key: st
     writeFileSync(join(dir, "alasin.toml"), alasin);
     writeFileSync(join(dir, "wrangler.toml"), wrangler);
     made("config");
-    ok(`${shown}/alasin.toml and wrangler.toml written${prod && dev ? " (production and [env.dev])" : ""}`);
+    ok(`${where}/alasin.toml and wrangler.toml written${prod && dev ? " (production and [env.dev])" : ""}`);
   }
 
   // The base configuration is production, or dev when there's only dev; with both, dev is [env.dev].
@@ -387,10 +414,10 @@ async function setUpAlasin(state: SiteState, plan: PlannedItem[], made: (key: st
     const envArgs = d.env ? ["--env", d.env] : [];
     const which = d.slot === "alasin:dev" ? "dev" : "production";
     step(`Alasin, ${which} (${i + 1} of ${todo.length}): ${worker.name}`);
-    info(`npm run setup -- --site ${state.repo}${d.env ? ` --env ${d.env}` : ""}, then npm run deploy: setup asks its own questions here,`);
+    info(`npm run setup -- ${targetFlag(state.repo)}${d.env ? ` --env ${d.env}` : ""}, then npm run deploy: setup asks its own questions here,`);
     info(`and creates the ${which} GitHub App in your browser, the KV namespace and the secrets.`);
-    runScript("scripts/setup/index.ts", ["--site", state.repo, ...envArgs]);
-    runScript("scripts/alasin.ts", ["deploy", "--site", state.repo, ...envArgs]);
+    runScript("scripts/setup/index.ts", [...targetArgs(state.repo), ...envArgs]);
+    runScript("scripts/alasin.ts", ["deploy", ...targetArgs(state.repo), ...envArgs]);
     made(worker.key);
     const appDomain = !d.env && prod ? plan.find((p) => p.slot === "domain:app") : undefined;
     if (appDomain) made(appDomain.key);
@@ -468,8 +495,8 @@ function addSampleContent(state: SiteState, plan: PlannedItem[], made: (key: str
   const uploads = samplePhotos(samples);
 
   if (!state.created.includes("sample:content")) {
-    const dir = join(repoRoot, DEPLOYMENTS, state.repo, "site");
-    if (!existsSync(join(dir, ".git"))) throw new Error(`${relative(repoRoot, dir)}/ isn't a clone of the site repository`);
+    const dir = join(dirFor(state.repo), "site");
+    if (!existsSync(join(dir, ".git"))) throw new Error(`${shown(dir)}/ isn't a clone of the site repository`);
     runVisible("git", ["switch", "--quiet", target.branch], dir);
     runVisible("git", ["pull", "--quiet", "--ff-only"], dir);
     for (const f of samples) {
@@ -506,10 +533,10 @@ async function resetDev(state: SiteState, plan: PlannedItem[]) {
   if (!hasSampleContent(state) || !state.created.includes("sample:content") || !state.created.includes("repo")) {
     throw new Error("Only a dev site or test site create-site made, with its sample content, can be reset.");
   }
-  const dir = join(repoRoot, DEPLOYMENTS, state.repo, "site");
-  if (!existsSync(join(dir, ".git"))) throw new Error(`${relative(repoRoot, dir)}/ isn't a clone of the site repository`);
+  const dir = join(dirFor(state.repo), "site");
+  if (!existsSync(join(dir, ".git"))) throw new Error(`${shown(dir)}/ isn't a clone of the site repository`);
   const dirty = spawnSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
-  if (dirty.status !== 0 || dirty.stdout.trim()) throw new Error(`${relative(repoRoot, dir)}/ has uncommitted changes: commit or discard them first.`);
+  if (dirty.status !== 0 || dirty.stdout.trim()) throw new Error(`${shown(dir)}/ has uncommitted changes: commit or discard them first.`);
   const buckets = sampleBuckets(state, plan);
   const target = sampleTarget(state);
 
@@ -575,7 +602,7 @@ async function resetDev(state: SiteState, plan: PlannedItem[]) {
  * has written it, the config's defaults before that.
  */
 function sitePathExcludes(state: SiteState): string[] {
-  const path = join(repoRoot, DEPLOYMENTS, state.repo, "alasin.toml");
+  const path = join(dirFor(state.repo), "alasin.toml");
   const shape = configSchema.shape;
   const defaults: ContentFolders = { drafts: shape.drafts.parse(undefined), archive: shape.archive.parse(undefined), bin: shape.bin.parse(undefined) };
   if (!existsSync(path)) return buildPathExcludes([defaults]);
@@ -691,13 +718,17 @@ async function create(state: SiteState, plan: PlannedItem[]) {
 async function main() {
   const args = parse(process.argv.slice(2));
   console.log(bold("Alasin create-site") + dim(args.dryRun ? " (dry run)" : ""));
-  const previous = args.site ? readState(args.site) : null;
-  if (args.resetDev && !previous) throw new Error(`No ${DEPLOYMENTS}/${args.site}/create-site.json: only a site create-site made can be reset.`);
-  if (args.remove && !previous) throw new Error(`No ${DEPLOYMENTS}/${args.site}/create-site.json: only a site create-site made can be removed, and only what it made.`);
+  target = args.target;
+  // With --config the folder is known before the repository's name; with --site the name gives the folder.
+  const named = target ? (target.kind === "site" ? target.site : "") : undefined;
+  const statePathShown = named !== undefined ? shown(statePath(named)) : "";
+  const previous = named !== undefined ? readState(named) : null;
+  if (args.resetDev && !previous) throw new Error(`No ${statePathShown}: only a site create-site made can be reset.`);
+  if (args.remove && !previous) throw new Error(`No ${statePathShown}: only a site create-site made can be removed, and only what it made.`);
   if (args.remove === "dev" && !previous!.environments.includes("dev")) throw new Error("This site has no dev environment.");
-  if (args.site && !previous) info(`No ${DEPLOYMENTS}/${args.site}/create-site.json yet: starting a new site.`);
+  if (named !== undefined && !previous) info(`No ${statePathShown} yet: starting a new site.`);
   const state = await askAnswers(previous);
-  if (!args.site) {
+  if (!target) {
     const earlier = readState(state.repo);
     if (earlier) state.created = earlier.created;
   }
@@ -711,7 +742,7 @@ async function main() {
     return;
   }
   if (args.remove) {
-    const steps = removalSteps(state, plan, args.remove);
+    const steps = removalSteps(state, plan, args.remove, { folder: `${shown(dirFor(state.repo))}/`, ownFolder: target?.kind !== "config" });
     step(args.remove === "dev" ? "Remove the dev environment" : "Remove the site");
     for (const line of removalLines(steps)) info(line);
     info("Only what this site's create-site made is removed; the rest is listed as kept.");
@@ -731,7 +762,8 @@ async function main() {
     await removeSite(steps, args.remove, items, {
       state,
       plan,
-      dir: join(repoRoot, DEPLOYMENTS, state.repo),
+      dir: dirFor(state.repo),
+      ownFolder: target?.kind !== "config",
       save: writeState,
       ask: (q) => ask(q, { default: "", validate: () => null }),
       info,
@@ -759,7 +791,7 @@ async function main() {
     }
   }
   writeState(state);
-  ok(`Answers saved in ${DEPLOYMENTS}/${state.repo}/create-site.json (run again with --site ${state.repo}).`);
+  ok(`Answers saved in ${shown(statePath(state.repo))} (run again with ${targetFlag(state.repo)}).`);
 
   const todo = plan.filter((p) => p.status === "new" && !state.created.includes(p.key)).length;
   const samplePending = hasSampleContent(state) && !((state.test || state.devMediaUrl) && state.created.includes("sample:content") && state.created.includes("sample:photos"));

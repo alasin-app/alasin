@@ -4,7 +4,7 @@
 // it's done, so a run that stops can be repeated.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "smol-toml";
 import { accountId, apiDelete, buildsToken, cloudflareApi, deleteObject, listObjects } from "./cloudflare-api";
@@ -20,8 +20,10 @@ const table = (v: unknown): Table => (v && typeof v === "object" && !Array.isArr
 export interface RemovalContext {
   state: SiteState;
   plan: PlannedItem[];
-  /** deployments/<site>/ */
+  /** deployments/<site>/, or the folder of a --config alasin.toml */
   dir: string;
+  /** False for a --config folder: only create-site's own files are deleted, and the folder only if that empties it. */
+  ownFolder: boolean;
   save: (state: SiteState) => void;
   ask: (question: string) => Promise<string>;
   info: (msg: string) => void;
@@ -147,6 +149,8 @@ async function deleteRepo(full: string, c: RemovalContext) {
 
 export async function removeSite(steps: RemovalStep[], mode: RemoveMode, items: Item[], c: RemovalContext) {
   const { state } = c;
+  // Read before the removal forgets what it made.
+  const wroteConfig = state.created.includes("config");
   const forget = (key: string) => {
     state.created = state.created.filter((k) => k !== key && k !== `pending:${key}`);
     c.save(state);
@@ -203,8 +207,17 @@ export async function removeSite(steps: RemovalStep[], mode: RemoveMode, items: 
       c.save(state);
       c.ok("[env.dev] removed from the configuration; create-site.json updated");
     } else if (s.key === "local") {
-      rmSync(c.dir, { recursive: true, force: true });
-      c.ok(`${s.name} deleted`);
+      if (c.ownFolder) {
+        rmSync(c.dir, { recursive: true, force: true });
+        c.ok(`${s.name} deleted`);
+        continue;
+      }
+      const config = wroteConfig ? ["alasin.toml", "wrangler.toml", ".dev.vars", ".dev.vars.dev"] : [];
+      for (const file of [...config, "create-site.json", "site"]) rmSync(join(c.dir, file), { recursive: true, force: true });
+      if (existsSync(c.dir) && !readdirSync(c.dir).length) {
+        rmSync(c.dir, { recursive: true, force: true });
+        c.ok(`${s.name} deleted`);
+      } else c.ok(`${s.name}: create-site's files deleted; the folder's other files stay`);
     }
   }
   if (mode === "dev") c.info(`The ${state.environments.join(", ")} environment stays as it was.`);

@@ -21,7 +21,7 @@ npm run sites                      # lists the deployments with their sites, Wor
 npm run deploy -- --site my-site
 ```
 
-Without `--site`, the commands use `./alasin.toml`. If there's none and `deployments/` has exactly one site, they use that one and say so; with several, they ask for `--site`.
+Without `--site`, the commands use `./alasin.toml`. If there's none and `deployments/` has exactly one site, they use that one and say so; with several, they ask for `--site`. `create-site` is the exception: without `--site` or `--config` it starts a new site.
 
 ## Backing up
 
@@ -32,5 +32,7 @@ npm run deploy -- --config ../my-site-alasin/alasin.toml    # or ALASIN_CONFIG=â
 ```
 
 (`wrangler.toml` is looked up next to that `alasin.toml`; override with `--wrangler-config` or `WRANGLER_CONFIG`.)
+
+`create-site` takes `--config` too: its `create-site.json` and the site clone (`site/`) are then kept in that folder, and a new site's files are written there (the folder is made if it's missing). Removing such a site deletes only the files `create-site` made in it, and the folder only if nothing else is left.
 
 Every option of `alasin.toml` is in [Configuration](Configuration.md); the bindings and rate limits of `wrangler.toml` are explained in [`wrangler.example.toml`](https://github.com/alasin-app/alasin/blob/main/wrangler.example.toml).

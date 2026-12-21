@@ -65,6 +65,47 @@ export function chooseConfig(opts: {
   return { ...(site !== undefined ? { site, siteImplicit } : {}), configPath, wranglerPath };
 }
 
+/** The deployment create-site works on, when one is named. */
+export type CreateSiteTarget =
+  /** --site <name>: deployments/<name>/. */
+  | { kind: "site"; site: string; dir: string }
+  /** --config <folder>/alasin.toml: that folder, which may hold files that aren't create-site's. */
+  | { kind: "config"; configPath: string; dir: string };
+
+/**
+ * create-site's --site or --config (else $ALASIN_SITE or $ALASIN_CONFIG), with
+ * the same precedence as chooseConfig but none of its fallbacks: naming nothing
+ * starts a new site in deployments/<repo>/, so the result is null.
+ */
+export function chooseCreateSiteTarget(opts: {
+  root: string;
+  cwd: string;
+  site?: string;
+  config?: string;
+  vars?: { site?: string; config?: string };
+  path: { join: (...parts: string[]) => string; resolve: (...parts: string[]) => string; basename: (p: string) => string };
+}): CreateSiteTarget | null {
+  const { root, cwd } = opts;
+  const { join, resolve, basename } = opts.path;
+  if (opts.site !== undefined && opts.config !== undefined) throw new Error("Give either --site or --config, not both.");
+  const flagged = opts.site !== undefined || opts.config !== undefined;
+  if (!flagged && opts.vars?.site && opts.vars.config) throw new Error("Both ALASIN_SITE and ALASIN_CONFIG are set: unset one.");
+  const site = flagged ? opts.site : opts.vars?.site;
+  const config = flagged ? opts.config : site === undefined ? opts.vars?.config : undefined;
+  if (site !== undefined) {
+    if (!SITE_NAME.test(site)) throw new Error(`--site must be a site repository name, got "${site}"`);
+    return { kind: "site", site, dir: join(root, DEPLOYMENTS, site) };
+  }
+  if (config === undefined) return null;
+  if (!config) throw new Error("--config needs a path to an alasin.toml");
+  const configPath = resolve(cwd, config);
+  // The rest of create-site, setup and removal read <folder>/alasin.toml.
+  if (basename(configPath) !== "alasin.toml") throw new Error(`--config must name a file called alasin.toml, got "${config}"`);
+  const dir = join(configPath, "..");
+  if (dir === root) throw new Error("--config can't be the Alasin clone's own alasin.toml: name a deployment's folder.");
+  return { kind: "config", configPath, dir };
+}
+
 /** "Deployment: <site>" for the scripts' output, so it's clear which site a command acts on. */
 export function deploymentLine(choice: Pick<ConfigChoice, "site" | "siteImplicit">): string | null {
   if (choice.site === undefined) return null;
