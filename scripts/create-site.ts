@@ -3,7 +3,7 @@
 // npm run create-site [-- --site <name> | --config <folder>/alasin.toml] [--dry-run] [--yes]
 // npm run create-site -- --site <name> | --config <path> --reset-dev
 // npm run create-site -- --site <name> | --config <path> --remove | --remove-dev [--dry-run]
-// npm run create-site -- --rotate-build-token
+// npm run create-site -- --rotate-build-token [--dry-run] [--yes]
 //
 // The deployment's files are in deployments/<site>/, or with --config in that
 // alasin.toml's folder (#538): for a deployment kept outside the Alasin clone.
@@ -64,7 +64,7 @@ import {
 } from "./lib/create-site";
 import { accountId, cloudflareApi, deleteObject, hostnameInUse, listObjects, zoneFor } from "./lib/cloudflare-api";
 import { creditsPage, jpegSize, missingVariants, type SampleFile, sampleUploads } from "./lib/sample-content";
-import { attachDomain, buildTokenRegistration, connectBuilds, createPlaceholderWorker, rotateBuildToken, setBuildPathExcludes } from "./lib/site-worker";
+import { attachDomain, buildTokenRegistration, connectBuilds, createPlaceholderWorker, planRotation, rotateBuildToken, setBuildPathExcludes } from "./lib/site-worker";
 import { loadDeployment } from "./lib/config";
 import { configSchema } from "../src/shared/config/schema";
 import { siteConfigFor } from "./lib/site-config";
@@ -141,7 +141,7 @@ function parse(argv: string[]): { target: CreateSiteTarget | null; dryRun: boole
   if (resetDev && !target) throw new Error("--reset-dev needs --site <name> or --config <alasin.toml>: the site whose dev content to reset.");
   if (remove && !target) throw new Error("--remove and --remove-dev need --site <name> or --config <alasin.toml>: the site to remove.");
   if (remove && resetDev) throw new Error("Give --reset-dev or a removal, not both.");
-  if (rotate && (remove || resetDev || dryRun || site !== undefined || config !== undefined)) {
+  if (rotate && (remove || resetDev || site !== undefined || config !== undefined)) {
     throw new Error("--rotate-build-token goes alone: it switches every site's builds, whatever the deployment.");
   }
   return { target: rotate ? null : target, dryRun, yes, resetDev, rotate, ...(remove ? { remove } : {}) };
@@ -699,22 +699,42 @@ async function create(state: SiteState, plan: PlannedItem[]) {
   else warn("Alasin itself is set up once the site Worker is connected with Workers Builds (the dev site's address is needed).");
 }
 
+/** --rotate-build-token: the plan, a confirmation, then the switch (#308). */
+async function rotate(dryRun: boolean, yes: boolean) {
+  step("Build token");
+  const plan = await planRotation();
+  const line = (s: { worker: string; trigger: { trigger_name: string }; from: string }) => `  ${s.worker}: "${s.trigger.trigger_name}", now on ${s.from}`;
+  info(`CLOUDFLARE_BUILDS_TOKEN's value is registered anew as "${BUILD_TOKEN_NAME}"${plan.old.length ? `; its ${plan.old.length} old registration${plan.old.length > 1 ? "s are" : " is"} then deleted` : ""}.`);
+  if (plan.switch.length) {
+    info("Switched to it (they used an old registration of this token):");
+    for (const s of plan.switch) info(line(s));
+  }
+  if (plan.adopt.length) {
+    info("Triggers named as create-site names them, on another build token (sites made before this token, if they are create-site's):");
+    for (const s of plan.adopt) info(line(s));
+  }
+  if (!plan.switch.length && !plan.adopt.length) info("No Worker's builds to switch.");
+  if (plan.expiresOn) warn(`CLOUDFLARE_BUILDS_TOKEN expires on ${plan.expiresOn}: the builds stop deploying then. Give it no expiry.`);
+  if (dryRun) return;
+  const adopt = plan.adopt.length > 0 && (yes || (await confirm("Move those other triggers to it too? Only if those Workers are sites create-site made", false)));
+  if (!yes && !(await confirm("Rotate now?", false))) {
+    info("Stopped. Nothing was changed.");
+    return;
+  }
+  const { unused } = await rotateBuildToken(plan, adopt);
+  ok(`Registered as "${BUILD_TOKEN_NAME}"; ${plan.switch.length + (adopt ? plan.adopt.length : 0)} trigger(s) switched${plan.old.length ? "; old registration deleted: the rolled-away value is stored nowhere" : ""}`);
+  if (unused.length) {
+    info(`Build tokens no Worker's builds use any more: ${unused.join(", ")}.`);
+    info("  Delete them under My Profile → API Tokens, if nothing else uses them.");
+  }
+  info("A build that failed with the old value: retry it in the dashboard (the site Worker → Deployments / Builds).");
+}
+
 async function main() {
   const args = parse(process.argv.slice(2));
   console.log(bold("Alasin create-site") + dim(args.dryRun ? " (dry run)" : ""));
   if (args.rotate) {
-    step("Build token");
-    const { workers, removed, unused, expiresOn } = await rotateBuildToken();
-    ok(`CLOUDFLARE_BUILDS_TOKEN's new value registered as the build token ("${BUILD_TOKEN_NAME}")`);
-    if (workers.length) ok(`Builds switched to it: ${workers.join(", ")}`);
-    else info("No Worker's builds used the old registration.");
-    if (removed) ok(`Old registration${removed > 1 ? "s" : ""} deleted: the rolled-away value is stored nowhere`);
-    if (unused.length) {
-      info(`Other build tokens no Worker's builds use any more: ${unused.join(", ")}.`);
-      info("  Delete them under My Profile → API Tokens, if nothing else uses them.");
-    }
-    if (expiresOn) warn(`CLOUDFLARE_BUILDS_TOKEN expires on ${expiresOn}: the builds stop deploying then. Give it no expiry.`);
-    info("A build that failed with the old value: retry it in the dashboard (the site Worker → Deployments / Builds).");
+    await rotate(args.dryRun, args.yes);
     return;
   }
   target = args.target;

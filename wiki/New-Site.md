@@ -85,10 +85,11 @@ Run the following steps in **this same terminal**: the token lasts only there.
 Sites connected before `create-site` used this token deploy with build tokens made in the dashboard (*Workers Builds – <date>* under **My Profile → API Tokens**). To move them all onto it, run once, with `CLOUDFLARE_BUILDS_TOKEN` set:
 
 ```sh
+npm run create-site -- --rotate-build-token --dry-run    # the plan only
 npm run create-site -- --rotate-build-token
 ```
 
-It switches the builds `create-site` set up to *Alasin builds*, and lists the build tokens no Worker's builds use any more: delete those under **My Profile → API Tokens** once you're sure nothing else uses them. A new account has nothing to move: skip this step.
+It lists the Workers whose triggers are named as `create-site` names them (*Deploy main*, *Preview other branches*) with the build token each uses now, and asks before moving them to *Alasin builds*: say no if any of them isn't a site `create-site` made. Then it lists the build tokens no Worker's builds use any more: delete those under **My Profile → API Tokens** once you're sure nothing else uses them. A new account has nothing to move: skip this step.
 
 ## 5. Run `create-site`
 
@@ -161,4 +162,4 @@ To replace the Workers Builds API token's value (yearly, or if it may have leake
    npm run create-site -- --rotate-build-token
    ```
 
-   It registers the new value as the build token, switches every site's builds to it, and deletes the old registration, so the old value is stored nowhere. Until then, builds fail with *The build token selected for this build has been deleted or rolled*; after it, **Retry build** on any that failed.
+   It shows its plan and asks first (`--dry-run` shows only the plan). It registers the new value as the build token, switches every site's builds to it, and deletes the old registration, so the old value is stored nowhere. Until then, builds fail with *The build token selected for this build has been deleted or rolled*; after it, **Retry build** on any that failed.
