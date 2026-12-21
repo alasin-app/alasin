@@ -310,6 +310,32 @@ export function skeletonValuesFor(state: SiteState, items: Item[]): Record<strin
  * branch uploads a preview version (the dev branch's is the dev site). `branch`
  * is the one built first.
  */
+/** The name create-site registers CLOUDFLARE_BUILDS_TOKEN under, as the account's build token (#308). */
+export const BUILD_TOKEN_NAME = "Alasin builds";
+
+/** One of the account's build tokens, as the Builds API lists them. */
+export interface BuildToken {
+  build_token_uuid: string;
+  build_token_name?: string;
+  cloudflare_token_id?: string;
+}
+
+/** The registrations of the API token with this id among the account's build tokens. */
+export function registrationsOf(tokens: BuildToken[], tokenId: string): BuildToken[] {
+  return tokens.filter((t) => t.cloudflare_token_id === tokenId);
+}
+
+/**
+ * The triggers rotation switches to the new registration (`fresh`): those
+ * deploying with an old registration of the token, and create-site's own
+ * triggers (by name) deploying with any other build token, such as one made
+ * in the dashboard before #308.
+ */
+export function triggersToSwitch<T extends { trigger_name: string; build_token_uuid?: string }>(triggers: T[], old: string[], fresh: string): T[] {
+  const ours = new Set(BUILD_TRIGGERS.map((t) => t.trigger_name));
+  return triggers.filter((t) => t.build_token_uuid !== fresh && ((t.build_token_uuid !== undefined && old.includes(t.build_token_uuid)) || ours.has(t.trigger_name)));
+}
+
 export const BUILD_TRIGGERS = [
   { trigger_name: "Deploy main", branch_includes: ["main"], branch_excludes: [] as string[], deploy_command: "npx wrangler deploy", branch: "main" },
   { trigger_name: "Preview other branches", branch_includes: ["*"], branch_excludes: ["main"], deploy_command: "npx wrangler versions upload", branch: "dev" },

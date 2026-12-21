@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountId, buildsToken, cloudflareApi, zoneFor } from "./cloudflare-api";
-import { BUILD_TRIGGERS, samePaths } from "./create-site";
+import { BUILD_TOKEN_NAME, BUILD_TRIGGERS, type BuildToken, registrationsOf, samePaths, triggersToSwitch } from "./create-site";
 import { capture } from "./proc";
 
 /** Creates the Worker with a one-page placeholder, until its first build replaces it. */
@@ -53,28 +53,104 @@ interface Trigger {
   build_token_uuid?: string;
 }
 
-export interface BuildToken {
-  build_token_uuid: string;
-  build_token_name?: string;
+/** The Builds API, with CLOUDFLARE_BUILDS_TOKEN, on this account. */
+function buildsApi() {
+  const token = buildsToken();
+  const acc = accountId();
+  return <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
+}
+
+/** CLOUDFLARE_BUILDS_TOKEN's own id, and when it expires (if it does). */
+async function tokenIdentity(): Promise<{ id: string; expiresOn?: string }> {
+  const r = await cloudflareApi<{ id: string; status: string; expires_on?: string }>("/user/tokens/verify", { token: buildsToken() });
+  if (r.status !== "active") throw new Error(`CLOUDFLARE_BUILDS_TOKEN is ${r.status}: roll or recreate it (My Profile → API Tokens).`);
+  return { id: r.id, ...(r.expires_on ? { expiresOn: r.expires_on } : {}) };
+}
+
+/** Registers CLOUDFLARE_BUILDS_TOKEN as a build token: the builds deploy with it. */
+async function register(api: ReturnType<typeof buildsApi>, id: string): Promise<BuildToken> {
+  return api<BuildToken>("/builds/tokens", {
+    method: "POST",
+    body: { build_token_name: BUILD_TOKEN_NAME, build_token_secret: buildsToken(), cloudflare_token_id: id },
+  });
+}
+
+/**
+ * The build token the site's builds deploy with: CLOUDFLARE_BUILDS_TOKEN
+ * itself, registered once for the account (#308). `expiresOn`: the token's
+ * expiry, if it has one (the builds stop deploying then).
+ */
+export async function buildTokenRegistration(): Promise<{ buildToken: BuildToken; registered: boolean; expiresOn?: string }> {
+  const api = buildsApi();
+  const { id, expiresOn } = await tokenIdentity();
+  const own = registrationsOf(await api<BuildToken[]>("/builds/tokens"), id);
+  const extra = expiresOn ? { expiresOn } : {};
+  if (own.length) return { buildToken: own[0]!, registered: false, ...extra };
+  return { buildToken: await register(api, id), registered: true, ...extra };
+}
+
+/**
+ * After CLOUDFLARE_BUILDS_TOKEN was rolled (or the first time it's used):
+ * registers its value, switches every Worker's triggers that deployed with an
+ * old registration of it, and create-site's own triggers from any other build
+ * token, then deletes the old registrations, so a rolled-away value is stored
+ * nowhere. Other build tokens are left for the user to delete. Returns the
+ * Workers whose triggers were switched and how many old registrations went.
+ */
+export async function rotateBuildToken(): Promise<{ workers: string[]; removed: number; unused: string[]; expiresOn?: string }> {
+  const api = buildsApi();
+  const { id, expiresOn } = await tokenIdentity();
+  const all = await api<BuildToken[]>("/builds/tokens");
+  const old = registrationsOf(all, id).map((t) => t.build_token_uuid);
+  const remove = async (uuids: string[]) => {
+    for (const uuid of uuids) await api(`/builds/tokens/${uuid}`, { method: "DELETE" });
+  };
+  let fresh: BuildToken;
+  let removed = false;
+  try {
+    fresh = await register(api, id);
+  } catch (err) {
+    // If a second registration of the same token is refused: the old one goes first (builds fail only until the switch below).
+    if (!old.length) throw err;
+    await remove(old);
+    removed = true;
+    fresh = await register(api, id);
+  }
+  const workers: string[] = [];
+  const inUse = new Set<string>();
+  // Wrangler's login lists the Workers: the Builds token may not be allowed to.
+  const scripts = await cloudflareApi<{ id: string; tag: string }[]>(`/accounts/${accountId()}/workers/scripts`);
+  for (const s of scripts) {
+    const triggers = await api<Trigger[]>(`/builds/workers/${s.tag}/triggers`).catch(() => [] as Trigger[]);
+    const toSwitch = triggersToSwitch(triggers, old, fresh.build_token_uuid);
+    for (const t of toSwitch) {
+      await api(`/builds/triggers/${t.trigger_uuid}`, {
+        method: "PATCH",
+        body: { build_token_uuid: fresh.build_token_uuid, path_includes: t.path_includes?.length ? t.path_includes : ["*"], path_excludes: t.path_excludes ?? [] },
+      });
+    }
+    if (toSwitch.length) workers.push(s.id);
+    for (const t of triggers) if (!toSwitch.includes(t) && t.build_token_uuid) inUse.add(t.build_token_uuid);
+  }
+  if (!removed) await remove(old);
+  const unused = all.filter((t) => !old.includes(t.build_token_uuid) && !inUse.has(t.build_token_uuid)).map((t) => t.build_token_name || t.build_token_uuid);
+  return { workers, removed: old.length, unused, ...(expiresOn ? { expiresOn } : {}) };
 }
 
 /**
  * Connects the repository to the Worker with Workers Builds and starts the
  * first builds (main, and dev for the dev site). Returns the started builds.
- * `chooseToken` picks the account's build token (the token Workers Builds
- * deploys with) when there are several: some may have been deleted or rolled,
- * and the API doesn't say which. Existing triggers are switched to it.
+ * The builds deploy with `buildToken` (see buildTokenRegistration); existing
+ * triggers are switched to it.
  * `pathExcludes`: the folders whose changes alone don't start a build (#530).
  */
 export async function connectBuilds(
   worker: string,
   repository: string,
   pathExcludes: string[],
-  chooseToken: (tokens: BuildToken[]) => Promise<BuildToken>,
+  buildToken: BuildToken,
 ): Promise<{ branch: string; build: string }[]> {
-  const token = buildsToken();
-  const acc = accountId();
-  const api = <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
+  const api = buildsApi();
 
   const gh = spawnSync("gh", ["api", `repos/${repository}`, "--jq", "[.id, .owner.id, .owner.login, .owner.type, .name] | @tsv"], { encoding: "utf8" });
   if (gh.status !== 0) throw new Error(`GitHub: ${repository} can't be read (gh auth login)`);
@@ -98,10 +174,6 @@ export async function connectBuilds(
   }
 
   const tag = await workerTag(worker);
-
-  const tokens = await api<BuildToken[]>("/builds/tokens");
-  if (!tokens.length) throw new Error("This account has no Workers Builds token yet: connect any Worker to GitHub once in the dashboard (Settings → Builds → Connect), then run again.");
-  const buildToken = tokens.length === 1 ? tokens[0]! : await chooseToken(tokens);
 
   const existing = await api<Trigger[]>(`/builds/workers/${tag}/triggers`).catch(() => [] as Trigger[]);
   const started: { branch: string; build: string }[] = [];
@@ -142,9 +214,7 @@ export async function connectBuilds(
  * starts no build. Returns the names of the triggers it changed.
  */
 export async function setBuildPathExcludes(worker: string, pathExcludes: string[]): Promise<string[]> {
-  const token = buildsToken();
-  const acc = accountId();
-  const api = <T>(path: string, init: { method?: string; body?: unknown } = {}) => cloudflareApi<T>(`/accounts/${acc}${path}`, { ...init, token });
+  const api = buildsApi();
   const tag = await workerTag(worker);
   const existing = await api<Trigger[]>(`/builds/workers/${tag}/triggers`);
   const changed: string[] = [];
