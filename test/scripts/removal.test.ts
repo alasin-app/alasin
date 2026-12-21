@@ -66,6 +66,16 @@ describe("removing a site", () => {
     // No configuration of its own: no GitHub Apps to remove.
     expect(steps.some((s) => s.kind === "github-app")).toBe(false);
   });
+  it("names the deployment's folder, and in a --config folder deletes only create-site's files", () => {
+    const local = (state: SiteState, opts?: { folder: string; ownFolder: boolean }) => removalSteps(state, siteItems(state), "all", opts).find((s) => s.key === "local")!;
+    expect(local(base)).toMatchObject({ name: "deployments/example.com/", action: "deleted (configuration, site clone, .dev.vars)" });
+    const elsewhere = local(base, { folder: "../deploys/example/", ownFolder: false });
+    expect(elsewhere.name).toBe("../deploys/example/");
+    expect(elsewhere.action).toBe("create-site's files deleted (alasin.toml, wrangler.toml, .dev.vars, create-site.json, site clone); the folder only if that empties it");
+    // A configuration create-site didn't write stays.
+    const theirs = { ...base, created: base.created.filter((k) => k !== "config") };
+    expect(local(theirs, { folder: "x/", ownFolder: false }).action).toBe("create-site's files deleted (create-site.json, site clone); the folder only if that empties it");
+  });
 });
 
 describe("a removal that stopped", () => {

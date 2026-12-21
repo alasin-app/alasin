@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { chooseConfig, deploymentLine } from "../../scripts/lib/deployments";
+import { chooseConfig, chooseCreateSiteTarget, deploymentLine } from "../../scripts/lib/deployments";
 import { describeDeployment } from "../../scripts/lib/sites";
 
 const root = "/clone";
@@ -60,6 +60,35 @@ describe("which configuration a script uses", () => {
     expect(() => choose({ sites: ["a", "b"] })).toThrow("Several deployments in deployments/: a, b. Choose one with --site <name>.");
     for (const site of ["..", "a/b", "../x", ""]) expect(() => choose({ site })).toThrow("--site must be");
     expect(() => choose({ site: "a", config: "x.toml" })).toThrow("either --site or --config");
+  });
+});
+
+describe("which deployment create-site uses", () => {
+  const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  const target = (opts: { site?: string; config?: string; vars?: { site?: string; config?: string } }) =>
+    chooseCreateSiteTarget({ root, cwd: "/work", ...opts, path: { ...path, basename } });
+
+  it("starts a new site when nothing is named: no fallback to the only deployment", () => {
+    expect(target({})).toBeNull();
+  });
+
+  it("uses deployments/<site>/ for --site", () => {
+    expect(target({ site: "my-site" })).toEqual({ kind: "site", site: "my-site", dir: "/clone/deployments/my-site" });
+    expect(() => target({ site: "../x" })).toThrow(/repository name/);
+  });
+
+  it("uses the alasin.toml's folder for --config", () => {
+    expect(target({ config: "../deploys/example/alasin.toml" })).toEqual({ kind: "config", configPath: "/deploys/example/alasin.toml", dir: "/deploys/example" });
+    expect(() => target({ config: "/deploys/example/site.toml" })).toThrow(/alasin.toml/);
+    expect(() => target({ config: "/clone/alasin.toml" })).toThrow(/clone's own/);
+    expect(() => target({ site: "a", config: "/x/alasin.toml" })).toThrow(/not both/);
+  });
+
+  it("honours $ALASIN_SITE and $ALASIN_CONFIG, with a flag winning", () => {
+    expect(target({ vars: { config: "/x/alasin.toml" } })).toMatchObject({ kind: "config", dir: "/x" });
+    expect(target({ vars: { site: "s" } })).toMatchObject({ kind: "site", site: "s" });
+    expect(target({ site: "a", vars: { config: "/x/alasin.toml" } })).toMatchObject({ kind: "site", site: "a" });
+    expect(() => target({ vars: { site: "s", config: "/x/alasin.toml" } })).toThrow(/unset one/);
   });
 });
 

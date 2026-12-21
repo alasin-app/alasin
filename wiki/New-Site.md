@@ -131,7 +131,7 @@ If a new domain says *This site can't be reached* (`DNS_PROBE_FINISHED_NXDOMAIN`
 
 ## Later
 
-- **Run it again** any time with `npm run create-site -- --site <site>`: it asks nothing already answered and continues where a stopped run left off.
+- **Run it again** any time with `npm run create-site -- --site <site>` (or `--config <folder>/alasin.toml` for a deployment kept elsewhere, see [Configuration Files](Configuration-Files.md#backing-up)): it asks nothing already answered and continues where a stopped run left off.
 - **Saves start builds** on a site made before `create-site` excluded the drafts, archive and Bin folders from its builds: run it again with `CLOUDFLARE_BUILDS_TOKEN` set ([step 3](#3-create-the-workers-builds-api-token)). It changes only the build watch paths, and starts no build. It does the same after these folders are renamed in the site's settings.
 - **Update Alasin** when a release appears: [Updating](Updating.md).
 - **Remove the site** with everything `create-site` made: [Removing a Site](Removing-a-Site.md).

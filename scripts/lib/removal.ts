@@ -28,7 +28,16 @@ const made = (state: SiteState, key: string) => state.created.includes(key) || s
  * no longer exists shows as already removed (e.g. after a run that stopped),
  * not as kept.
  */
-export function removalSteps(state: SiteState, items: (Item & { status?: Status })[], mode: RemoveMode): RemovalStep[] {
+/**
+ * folder: the deployment's folder as shown; ownFolder false when it was named
+ * with --config, so only create-site's own files are deleted from it.
+ */
+export function removalSteps(
+  state: SiteState,
+  items: (Item & { status?: Status })[],
+  mode: RemoveMode,
+  local: { folder: string; ownFolder: boolean } = { folder: `deployments/${state.repo}/`, ownFolder: true },
+): RemovalStep[] {
   const steps: RemovalStep[] = [];
   const item = (slot: Item["slot"]) => items.find((i) => i.slot === slot);
   const dev = mode === "dev";
@@ -59,7 +68,10 @@ export function removalSteps(state: SiteState, items: (Item & { status?: Status 
     steps.push({ key: "local:dev", kind: "local", name: "[env.dev] in alasin.toml and wrangler.toml", action: "removed", remove: made(state, "config") });
   } else {
     add(item("repo"), "repo", "deleted on GitHub, with its history");
-    steps.push({ key: "local", kind: "local", name: `deployments/${state.repo}/`, action: "deleted (configuration, site clone, .dev.vars)", remove: true });
+    const action = local.ownFolder
+      ? "deleted (configuration, site clone, .dev.vars)"
+      : `create-site's files deleted (${made(state, "config") ? "alasin.toml, wrangler.toml, .dev.vars, " : ""}create-site.json, site clone); the folder only if that empties it`;
+    steps.push({ key: "local", kind: "local", name: local.folder, action, remove: true });
   }
   return steps;
 }
